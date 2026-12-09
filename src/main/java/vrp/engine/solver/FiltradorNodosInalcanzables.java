@@ -8,8 +8,8 @@ import vrp.engine.routing.MatrizRuteo;
 
 /**
  * Componente especializado (SRP) para detectar y filtrar entregas inalcanzables antes de invocar el solver.
- * Una entrega es inalcanzable si no tiene conectividad (tiempo/distancia infinita) desde/hacia los depósitos
- * de salida/llegada de todos los vehículos.
+ * Una entrega es inalcanzable si ningún vehículo puede ir desde su inicio hasta ella y volver desde ella
+ * hasta su propio fin.
  */
 public final class FiltradorNodosInalcanzables {
 
@@ -17,10 +17,12 @@ public final class FiltradorNodosInalcanzables {
     }
 
     /**
-     * Resultado del filtrado: modelo con nodos accesibles y lista de omisiones por falta de ruta.
+     * Resultado del filtrado: modelo con nodos accesibles, la matriz reducida a esos mismos nodos
+     * (en el mismo orden) y la lista de omisiones por falta de ruta.
      */
     public record ResultadoFiltrado(
             ModeloRuteo modeloFiltrado,
+            MatrizRuteo matrizFiltrada,
             List<Omision> omisionesSinRuta) {
     }
 
@@ -31,7 +33,7 @@ public final class FiltradorNodosInalcanzables {
      * @param matriz        matriz de ruteo
      * @param permitirPuntosDesconectados si true, omite entregas inalcanzables; si false, devuelve el
      *                                    modelo original junto con las omisiones para que el llamador falle
-     * @return modelo filtrado y lista de omisiones con motivo SIN_RUTA
+     * @return modelo y matriz filtrados, y lista de omisiones con motivo SIN_RUTA
      */
     public static ResultadoFiltrado filtrar(ModeloRuteo modelo,
                                              MatrizRuteo matriz,
@@ -59,38 +61,43 @@ public final class FiltradorNodosInalcanzables {
         if (!permitirPuntosDesconectados && !omisiones.isEmpty()) {
             // En modo estricto, no filtramos - el solver fallará en la validación
             // Retornamos el modelo original y las omisiones para que el caller decida
-            return new ResultadoFiltrado(modelo, omisiones);
+            return new ResultadoFiltrado(modelo, matriz, omisiones);
         }
+        if (omisiones.isEmpty()) return new ResultadoFiltrado(modelo, matriz, omisiones);
 
-        // Reconstruimos el modelo solo con nodos accesibles
+        // Reconstruimos el modelo y la matriz solo con nodos accesibles, con el mismo orden de índices.
         ModeloRuteo modeloFiltrado = reconstruirModelo(modelo, nodosAccesibles);
-        return new ResultadoFiltrado(modeloFiltrado, omisiones);
+        return new ResultadoFiltrado(modeloFiltrado, submatriz(matriz, nodosAccesibles), omisiones);
     }
 
     /**
-     * Determina si un nodo de entrega es accesible desde al menos un depósito de salida
-     * y puede llegar a al menos un depósito de llegada de algún vehículo.
+     * Determina si algún vehículo puede ir desde su inicio hasta la entrega y volver desde ella
+     * hasta su propio fin. Inicio y fin deben ser del mismo vehículo.
      */
     private static boolean esAccesible(ModeloRuteo modelo, MatrizRuteo matriz, int nodoEntrega) {
-        // Verificar si hay algún vehículo que pueda salir de su depósito y llegar a esta entrega
-        boolean haySalida = false;
-        for (int inicio : modelo.inicios()) {
-            if (matriz.hayRuta(inicio, nodoEntrega)) {
-                haySalida = true;
-                break;
+        for (int v = 0; v < modelo.inicios().length; v++) {
+            if (matriz.hayRuta(modelo.inicios()[v], nodoEntrega)
+                    && matriz.hayRuta(nodoEntrega, modelo.fines()[v])) {
+                return true;
             }
         }
-        if (!haySalida) return false;
+        return false;
+    }
 
-        // Verificar si desde esta entrega se puede llegar a algún depósito de llegada
-        boolean hayLlegada = false;
-        for (int fin : modelo.fines()) {
-            if (matriz.hayRuta(nodoEntrega, fin)) {
-                hayLlegada = true;
-                break;
+    /** Recorta la matriz a los nodos indicados; la fila/columna i nueva es la del nodo nodos.get(i). */
+    private static MatrizRuteo submatriz(MatrizRuteo matriz, List<Integer> nodos) {
+        int n = nodos.size();
+        double[][] d = new double[n][n];
+        long[][] t = new long[n][n];
+        for (int i = 0; i < n; i++) {
+            int vi = nodos.get(i);
+            for (int j = 0; j < n; j++) {
+                int vj = nodos.get(j);
+                d[i][j] = matriz.distanciasM()[vi][vj];
+                t[i][j] = matriz.tiemposSeg()[vi][vj];
             }
         }
-        return hayLlegada;
+        return new MatrizRuteo(d, t);
     }
 
     /**

@@ -33,7 +33,9 @@ import vrp.engine.routing.MatrizRuteo;
 import vrp.engine.routing.RouteGeometryProvider;
 import vrp.engine.routing.RoutingException;
 import vrp.engine.routing.RoutingMatrixProvider;
+import vrp.engine.plan.MotivoOmision;
 import vrp.engine.solver.Objetivo;
+import vrp.engine.solver.OrToolsVrpSolver;
 import vrp.engine.solver.ParametrosSolver;
 import vrp.engine.solver.VrpSolver;
 import vrp.engine.testsupport.GeometriaFija;
@@ -289,5 +291,61 @@ class PlanificadorTest {
         assertNotNull(planificador.matriz());
         assertSame(geometria, planificador.geometria());
         assertEquals(ParametrosSolver.porDefecto(), planificador.parametros());
+    }
+
+    /** Planificador con el solver real de OR-Tools, que valida que matriz y modelo coincidan. */
+    private static Planificador conOrTools(MatrizRuteo matriz, boolean permitirPuntosDesconectados) {
+        return new Planificador(MatrizFija.de(matriz), GeometriaFija.correcta(), new OrToolsVrpSolver(),
+                new ParametrosSolver(Objetivo.DISTANCIA, 1, 10_000_000L, 0L, permitirPuntosDesconectados));
+    }
+
+    @Test
+    void unaEntregaInalcanzableEnMedioSeOmiteYElRestoSePlanifica() {
+        // Nodos: D1, E1, E2. E1 (en medio) no tiene ninguna conexión.
+        MatrizRuteo conE1Aislada = new MatrizRuteo(
+                new double[][]{{0, -1, 2_000}, {-1, -1, -1}, {2_000, -1, 0}},
+                new long[][]{{0, -1, 1_200}, {-1, -1, -1}, {1_200, -1, 0}});
+
+        ResultadoFase2 resultado = conOrTools(conE1Aislada, true).planificar(problema(E1, E2), Map.of(), null, 1);
+
+        PlanDeRuteo plan = assertInstanceOf(PlanGenerado.class, resultado).plan();
+        assertEquals(EstadoPlan.REQUIERE_CONFIRMACION, plan.estado());
+        assertEquals(List.of("E2"), plan.rutas().get(0).paradas().stream().map(p -> p.entrega().id()).toList());
+        assertEquals(1_200, plan.rutas().get(0).paradas().get(0).duracionDesdeAnteriorSeg());
+        assertEquals(1, plan.omisiones().size());
+        assertEquals("E1", plan.omisiones().get(0).entregaId());
+        assertEquals(MotivoOmision.SIN_RUTA, plan.omisiones().get(0).motivo());
+    }
+
+    /** D1 conectado con E1 y E2, pero sin ruta entre E1 y E2 en ningún sentido. */
+    private static MatrizRuteo matrizSinRutaEntreEntregas() {
+        return new MatrizRuteo(
+                new double[][]{{0, 1_000, 1_000}, {1_000, 0, -1}, {1_000, -1, 0}},
+                new long[][]{{0, 600, 600}, {600, 0, -1}, {600, -1, 0}});
+    }
+
+    @Test
+    void sinRutaEntreEntregasSeDevuelveLaMejorRutaYSeAvisaLaOmitida() {
+        ResultadoFase2 resultado = conOrTools(matrizSinRutaEntreEntregas(), true)
+                .planificar(problema(E1, E2), Map.of(), null, 1);
+
+        PlanDeRuteo plan = assertInstanceOf(PlanGenerado.class, resultado).plan();
+        assertEquals(EstadoPlan.REQUIERE_CONFIRMACION, plan.estado());
+        assertEquals(1, plan.rutas().get(0).paradas().size());
+        assertEquals(1, plan.omisiones().size());
+        Omision omision = plan.omisiones().get(0);
+        assertEquals(MotivoOmision.SIN_RUTA, omision.motivo());
+        String atendida = plan.rutas().get(0).paradas().get(0).entrega().id();
+        assertTrue(omision.detalle().contains(atendida));
+        assertTrue(plan.advertencias().stream().anyMatch(a -> a.tipo() == TipoAdvertencia.OMISION_DE_ENTREGAS));
+    }
+
+    @Test
+    void enModoEstrictoSinRutaEntreEntregasImpidePlanificar() {
+        ResultadoFase2 resultado = conOrTools(matrizSinRutaEntreEntregas(), false)
+                .planificar(problema(E1, E2), Map.of(), null, 1);
+
+        RutaImposible imposible = assertInstanceOf(RutaImposible.class, resultado);
+        assertEquals(2, imposible.errores().size());
     }
 }

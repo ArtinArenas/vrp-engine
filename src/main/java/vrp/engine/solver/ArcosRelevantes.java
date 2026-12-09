@@ -7,6 +7,14 @@ import vrp.engine.routing.MatrizRuteo;
 
 public final class ArcosRelevantes {
 
+    /**
+     * Tiempo que se asigna a un arco prohibido. Supera el horizonte de la dimensión de tiempo del
+     * solver, así que ninguna ruta puede usarlo.
+     */
+    public static final long TIEMPO_PROHIBIDO = ModeloRuteo.HORIZONTE_SEG + 1;
+    /** Distancia que se asigna a un arco prohibido, para que además sea muy caro. */
+    public static final double DISTANCIA_PROHIBIDA = 1_000_000_000d;
+
     private ArcosRelevantes() {
     }
 
@@ -27,6 +35,31 @@ public final class ArcosRelevantes {
             }
         }
         return errores;
+    }
+
+    /**
+     * Prohíbe los arcos relevantes sin ruta que tocan una entrega, en vez de tratarlos como error.
+     * El solver nunca los recorre: si una entrega solo es alcanzable por un arco prohibido, la omite
+     * y se informa como omisión. Los arcos sin ruta entre inicio y fin de un vehículo no se tocan.
+     */
+    public static MatrizRuteo prohibirHuecosDeEntregas(ModeloRuteo m, MatrizRuteo matriz) {
+        int n = matriz.tamano();
+        double[][] d = new double[n][n];
+        long[][] t = new long[n][n];
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < n; j++) {
+                boolean prohibir = !matriz.hayRuta(i, j) && relevante(m, i, j)
+                        && (m.esEntrega(i) || m.esEntrega(j));
+                d[i][j] = prohibir ? DISTANCIA_PROHIBIDA : matriz.distanciasM()[i][j];
+                t[i][j] = prohibir ? TIEMPO_PROHIBIDO : matriz.tiemposSeg()[i][j];
+            }
+        }
+        return new MatrizRuteo(d, t);
+    }
+
+    /** Verdadero si el arco fue prohibido por {@link #prohibirHuecosDeEntregas}. */
+    public static boolean prohibido(MatrizRuteo matriz, int desde, int hasta) {
+        return matriz.tiemposSeg()[desde][hasta] >= TIEMPO_PROHIBIDO;
     }
 
     /** Rellena con 0 los pares sin ruta que no importan, para que el solver los ignore. */

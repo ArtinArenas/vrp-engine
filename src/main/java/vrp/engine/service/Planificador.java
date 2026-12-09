@@ -120,6 +120,7 @@ public final class Planificador {
         boolean permitirPuntosDesconectados = parametrosPersonalizados.permitirPuntosDesconectados();
         var resultadoFiltrado = FiltradorNodosInalcanzables.filtrar(modelo, matrizRuteo, permitirPuntosDesconectados);
         modelo = resultadoFiltrado.modeloFiltrado();
+        matrizRuteo = resultadoFiltrado.matrizFiltrada();
         List<Omision> omisionesSinRuta = resultadoFiltrado.omisionesSinRuta();
 
         // Si modo estricto y hay nodos inalcanzables -> falla
@@ -127,6 +128,12 @@ public final class Planificador {
             return new RutaImposible(omisionesSinRuta.stream()
                     .map(o -> new ErrorRuta(o.entregaId(), "deposito"))
                     .toList());
+        }
+
+        // Con puntos desconectados permitidos, un arco faltante entre entregas no detiene el proceso:
+        // se prohíbe y el solver omite lo que no pueda atender.
+        if (permitirPuntosDesconectados) {
+            matrizRuteo = ArcosRelevantes.prohibirHuecosDeEntregas(modelo, matrizRuteo);
         }
 
         // Compuerta de la fase 2: un par sin ruta que importe detiene el proceso.

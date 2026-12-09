@@ -6,12 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import vrp.engine.model.Deposito;
 import vrp.engine.model.Entrega;
 import vrp.engine.model.ProblemaVRP;
+import vrp.engine.model.Vehiculo;
 import vrp.engine.plan.MotivoOmision;
 import vrp.engine.plan.Omision;
 import vrp.engine.routing.MatrizRuteo;
@@ -126,5 +128,52 @@ class FiltradorNodosInalcanzablesTest {
 
         assertEquals(1, resultado.modeloFiltrado().nodos());
         assertTrue(resultado.omisionesSinRuta().isEmpty());
+    }
+
+    @Test
+    void laMatrizFiltradaQuedaAlineadaConElModelo() {
+        // E1 (nodo del medio) aislada; E2 conectada con D1.
+        MatrizRuteo conE1Aislada = new MatrizRuteo(
+                new double[][]{{0, -1, 2_000}, {-1, -1, -1}, {2_000, -1, 0}},
+                new long[][]{{0, -1, 1_200}, {-1, -1, -1}, {1_200, -1, 0}});
+
+        FiltradorNodosInalcanzables.ResultadoFiltrado resultado =
+                FiltradorNodosInalcanzables.filtrar(modelo(), conE1Aislada, true);
+
+        assertEquals(List.of("D1", "E2"), resultado.modeloFiltrado().idsNodo());
+        MatrizRuteo filtrada = resultado.matrizFiltrada();
+        assertEquals(2, filtrada.tamano());
+        assertEquals(1_200, filtrada.tiemposSeg()[0][1]);
+        assertEquals(1_200, filtrada.tiemposSeg()[1][0]);
+        assertEquals(2_000, filtrada.distanciasM()[0][1]);
+    }
+
+    @Test
+    void sinOmisionesDevuelveLaMismaMatriz() {
+        MatrizRuteo completa = new MatrizRuteo(
+                new double[][]{{0, 1, 1}, {1, 0, 1}, {1, 1, 0}},
+                new long[][]{{0, 1, 1}, {1, 0, 1}, {1, 1, 0}});
+
+        assertSame(completa, FiltradorNodosInalcanzables.filtrar(modelo(), completa, true).matrizFiltrada());
+    }
+
+    @Test
+    void inicioYFinDebenSerDelMismoVehiculo() {
+        Deposito d2 = Problemas.deposito("D2", -34.55, -58.45);
+        Vehiculo v1 = new Vehiculo("V1", "V1", 10, LocalTime.of(8, 0), LocalTime.of(18, 0), "D1", "D1", 1);
+        Vehiculo v2 = new Vehiculo("V2", "V2", 10, LocalTime.of(8, 0), LocalTime.of(18, 0), "D2", "D2", 1);
+        ProblemaVRP problema = new ProblemaVRP(LocalDate.of(2026, 10, 26), List.of(D1, d2),
+                List.of(E1), List.of(v1, v2));
+        ModeloRuteo m = ModeloBuilder.construir(problema, Map.of(), null, ParametrosSolver.porDefecto());
+        // Nodos: D1, D2, E1. Se llega a E1 solo desde D1 y desde E1 solo se vuelve a D2.
+        MatrizRuteo cruzada = new MatrizRuteo(
+                new double[][]{{0, 1, 1}, {1, 0, -1}, {-1, 1, 0}},
+                new long[][]{{0, 1, 1}, {1, 0, -1}, {-1, 1, 0}});
+
+        FiltradorNodosInalcanzables.ResultadoFiltrado resultado =
+                FiltradorNodosInalcanzables.filtrar(m, cruzada, true);
+
+        assertEquals(1, resultado.omisionesSinRuta().size());
+        assertEquals("E1", resultado.omisionesSinRuta().get(0).entregaId());
     }
 }

@@ -21,6 +21,7 @@ import vrp.engine.plan.TipoAdvertencia;
 import vrp.engine.routing.MatrizRuteo;
 import vrp.engine.routing.RouteGeometryProvider;
 import vrp.engine.routing.RoutingException;
+import vrp.engine.solver.ArcosRelevantes;
 import vrp.engine.solver.ModeloRuteo;
 import vrp.engine.solver.RutaNodos;
 import vrp.engine.solver.Simulador;
@@ -176,6 +177,17 @@ final class ConstructorPlan {
         if (!alcanzable) {
             return new Omision(e.id(), MotivoOmision.VENTANA_HORARIA_IMPOSIBLE,
                     "Ningun vehiculo llega dentro de la ventana horaria y de su jornada");
+        }
+        // Si le falta ruta con otra entrega, ese hueco es la causa más probable.
+        List<String> sinRuta = new ArrayList<>();
+        for (int otro = m.primerNodoEntrega(); otro < m.nodos(); otro++) {
+            if (otro != nodo && (ArcosRelevantes.prohibido(mat, nodo, otro) || ArcosRelevantes.prohibido(mat, otro, nodo))) {
+                sinRuta.add(m.entregaDeNodo(otro).id());
+            }
+        }
+        if (!sinRuta.isEmpty()) {
+            return new Omision(e.id(), MotivoOmision.SIN_RUTA,
+                    "Sin ruta valida entre la entrega " + e.id() + " y las entregas " + String.join(", ", sinRuta));
         }
         return new Omision(e.id(), MotivoOmision.RESTRICCIONES_COMBINADAS,
                 "No entra en ninguna ruta sin violar capacidad, ventanas o jornada junto con el resto de las entregas");
