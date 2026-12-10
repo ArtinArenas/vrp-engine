@@ -133,6 +133,23 @@ class PlanificadorTest {
     }
 
     @Test
+    void unaPolilineaInvalidaSeDescartaConAdvertenciaSinRomperElPlan() {
+        Planificador planificador = planificador(MatrizUniforme.de(1_000, 600),
+                GeometriaFija.conPolilineaInvalida(), SolverPorDefecto.todos());
+
+        ResultadoFase2 resultado = planificador.planificar(problema(E1), Map.of(), null, 1);
+
+        PlanDeRuteo plan = assertInstanceOf(PlanGenerado.class, resultado).plan();
+        assertEquals(1, plan.advertencias().size());
+        assertEquals(TipoAdvertencia.GEOMETRIA_NO_DISPONIBLE, plan.advertencias().get(0).tipo());
+        assertTrue(plan.advertencias().get(0).mensaje().contains("polilinea invalida"));
+        assertNull(plan.rutas().get(0).polilinea());
+        assertNull(plan.rutas().get(0).polilineaRegreso());
+        assertNull(plan.rutas().get(0).paradas().get(0).polilineaTramo());
+        assertEquals(1, plan.rutas().get(0).paradas().size());
+    }
+
+    @Test
     void siLaGeometriaDevuelveOtroNumeroDeTramosSeDescarta() {
         Planificador planificador = planificador(MatrizUniforme.de(1_000, 600),
                 GeometriaFija.conTramos(5), SolverPorDefecto.todos());

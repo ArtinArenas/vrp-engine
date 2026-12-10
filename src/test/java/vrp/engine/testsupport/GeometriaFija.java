@@ -11,10 +11,21 @@ public final class GeometriaFija implements RouteGeometryProvider {
 
     private final String error;
     private final Integer tramosFijos;
+    private final String polilinea;
 
     private GeometriaFija(String error, Integer tramosFijos) {
+        this(error, tramosFijos, "");
+    }
+
+    private GeometriaFija(String error, Integer tramosFijos, String polilinea) {
         this.error = error;
         this.tramosFijos = tramosFijos;
+        this.polilinea = polilinea;
+    }
+
+    /** Un tramo por par de puntos, todos con una polilínea truncada que no se puede decodificar. */
+    public static GeometriaFija conPolilineaInvalida() {
+        return new GeometriaFija(null, null, "_");
     }
 
     /** Un tramo vacío por cada par de puntos. */
@@ -42,7 +53,7 @@ public final class GeometriaFija implements RouteGeometryProvider {
         if (error != null) throw new RoutingException(error);
         int cantidad = tramosFijos != null ? tramosFijos : Math.max(0, puntosEnOrden.size() - 1);
         List<String> salida = new ArrayList<>(cantidad);
-        for (int i = 0; i < cantidad; i++) salida.add("");
+        for (int i = 0; i < cantidad; i++) salida.add(polilinea);
         return salida;
     }
 }

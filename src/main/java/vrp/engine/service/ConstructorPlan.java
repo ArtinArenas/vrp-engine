@@ -68,11 +68,14 @@ final class ConstructorPlan {
 
             // Las polilíneas son opcionales: si el proveedor falla se informa con una advertencia.
             List<String> tramos = null;
+            String polilineaRuta = null;
             if (geometria != null && (puntos.size() > 2 || !origen.equals(destino))) {
                 try {
                     List<String> obtenidos = geometria.tramos(puntos);
                     // El contrato del proveedor es una polilínea por tramo; si no lo cumple se descarta.
                     if (obtenidos != null && obtenidos.size() == puntos.size() - 1) {
+                        // Se valida al unirlas: una polilínea mal formada descarta la geometría.
+                        polilineaRuta = unir(obtenidos);
                         tramos = obtenidos;
                     } else {
                         fallaGeometria = "el proveedor devolvio " + (obtenidos == null ? "null" : obtenidos.size())
@@ -80,6 +83,8 @@ final class ConstructorPlan {
                     }
                 } catch (RoutingException e) {
                     fallaGeometria = e.getMessage();
+                } catch (IllegalArgumentException e) {
+                    fallaGeometria = "el proveedor devolvio una polilinea invalida: " + e.getMessage();
                 }
             }
 
@@ -96,7 +101,7 @@ final class ConstructorPlan {
                     modelo.vehiculos().get(v), origen, null, destino,
                     aFecha(fecha, sim.salidaSeg()), aFecha(fecha, sim.regresoSeg()),
                     paradas, sim.distanciaRegresoM(), sim.duracionRegresoSeg(), polRegreso,
-                    tramos == null ? null : unir(tramos),
+                    polilineaRuta,
                     sim.distanciaTotalM(), sim.duracionTotalSeg()));
             distanciaTotal += sim.distanciaTotalM();
             duracionTotal += sim.duracionTotalSeg();
