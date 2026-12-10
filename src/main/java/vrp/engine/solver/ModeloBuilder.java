@@ -1,5 +1,6 @@
 package vrp.engine.solver;
 
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -15,9 +16,11 @@ import vrp.engine.model.Vehiculo;
  * <p>
  * SOPORTE MULTI-VIAJE: Si un vehículo tiene {@code maxViajes > 1}, se crean
  * copias virtuales del vehículo (una por viaje). Cada copia comparte la misma
- * capacidad y depósitos, pero tiene su propia ventana temporal. Entre viajes
- * consecutivos se incluye el tiempo de estadía en el depósito
- * ({@link Deposito#estadiaMin()}) para carga/descarga.
+ * capacidad y depósitos. El solver encadena los viajes: cada uno sale recién cuando
+ * volvió el anterior y pasó la estadía en el depósito ({@link Deposito#estadiaMin()}).
+ * <p>
+ * HORARIO DEL DEPÓSITO: un viaje que sale del depósito no sale antes de que abra ni
+ * después de que cierre, y todo regreso debe llegar antes de que cierre el depósito de llegada.
  */
 public final class ModeloBuilder {
 
@@ -66,16 +69,21 @@ public final class ModeloBuilder {
         int[] inicios = new int[nvVirtual];
         int[] fines = new int[nvVirtual];
         long[] salida = new long[nvVirtual];
+        long[] salidaMax = new long[nvVirtual];
         long[] limite = new long[nvVirtual];
         long[] capacidad = new long[nvVirtual];
+        int[] viajeAnterior = new int[nvVirtual];
 
         for (int v = 0; v < nvVirtual; v++) {
             VehiculoVirtual vv = vehiculosVirtuales.get(v);
             inicios[v] = vv.inicio();
             fines[v] = vv.fin();
             salida[v] = vv.salidaSeg();
+            salidaMax[v] = vv.salidaMaxSeg();
             limite[v] = vv.limiteSeg();
             capacidad[v] = vv.capacidad();
+            // Los viajes de un mismo vehículo se crean consecutivos.
+            viajeAnterior[v] = vv.numeroViaje() > 0 ? v - 1 : -1;
         }
 
         // 4. Nodos de entregas (clientes)
@@ -125,6 +133,7 @@ public final class ModeloBuilder {
                 problema.entregas(),
                 primerNodoEntrega,
                 salida,
+                salidaMax,
                 limite,
                 capacidad,
                 demanda,
@@ -132,14 +141,13 @@ public final class ModeloBuilder {
                 desde,
                 hasta,
                 penalizacion,
-                estadiaDepositoSeg);
+                estadiaDepositoSeg,
+                viajeAnterior);
     }
 
     /**
      * Expande cada vehículo físico en una lista de vehículos virtuales (uno por viaje).
-     * Cada vehículo virtual tiene su propia ventana temporal calculada dividiendo
-     * la jornada total entre el número de viajes, incluyendo el tiempo de estadía
-     * en el depósito entre viajes consecutivos.
+     * Los viajes de un mismo vehículo quedan consecutivos en la lista.
      */
     private static List<VehiculoVirtual> expandirVehiculosVirtuales(ProblemaVRP problema,
                                                                      Map<String, Integer> nodoDeposito,
@@ -153,63 +161,56 @@ public final class ModeloBuilder {
             Deposito depositoLlegada = problema.depositoLlegada(veh);
             int finIdx = nodoDeposito.get(depositoLlegada.id());
             // Si el chofer informó su posición, el viaje arranca en ese nodo; si no, en el depósito.
-            int inicioIdx = nodoPosicion.getOrDefault(veh.id(), nodoDeposito.get(depositoSalida.id()));
+            Integer posicionIdx = nodoPosicion.get(veh.id());
+            boolean saleDelDeposito = posicionIdx == null;
+            int inicioIdx = saleDelDeposito ? nodoDeposito.get(depositoSalida.id()) : posicionIdx;
 
-            int maxViajes = veh.maxViajes();
-            if (maxViajes <= 1) {
-                // Vehículo normal (un solo viaje)
-                resultado.add(crearVirtualUnico(veh, inicioIdx, finIdx, ahoraSeg));
-            } else {
-                // Multi-viaje: crear maxViajes copias virtuales
-                List<VehiculoVirtual> virtuales = crearVirtualesMultiViaje(
-                        veh, inicioIdx, finIdx, depositoSalida, depositoLlegada, ahoraSeg, maxViajes);
-                resultado.addAll(virtuales);
+            // Salida más temprana: jornada, hora actual y, si sale del depósito, su apertura.
+            long salidaBase = veh.horaSalida().toSecondOfDay();
+            if (ahoraSeg != null) salidaBase = Math.max(salidaBase, ahoraSeg);
+            if (saleDelDeposito) salidaBase = Math.max(salidaBase, apertura(depositoSalida));
+            // Salida más tardía: el cierre del depósito, solo si sale de él.
+            long salidaMax = saleDelDeposito ? cierre(depositoSalida) : ModeloRuteo.SIN_LIMITE;
+            // Regreso más tardío: el menor entre el fin de jornada y el cierre del depósito de llegada.
+            long limite = minimoLimite(
+                    veh.horaFin() == null ? ModeloRuteo.SIN_LIMITE : veh.horaFin().toSecondOfDay(),
+                    cierre(depositoLlegada));
+
+            int maxViajes = Math.max(1, veh.maxViajes());
+            // Estadía en depósito (en segundos) para carga/descarga entre viajes.
+            long estadiaSeg = maxViajes > 1
+                    ? Math.max(depositoSalida.estadiaMin(), depositoLlegada.estadiaMin()) * 60L
+                    : 0L;
+            for (int viaje = 0; viaje < maxViajes; viaje++) {
+                // El viaje k no sale antes de salidaBase + k * estadía (cota inferior); el solver
+                // además lo encadena con el regreso real del viaje anterior.
+                resultado.add(new VehiculoVirtual(veh, inicioIdx, finIdx, salidaBase + viaje * estadiaSeg,
+                        salidaMax, limite, veh.capacidad(), viaje, maxViajes, estadiaSeg));
             }
         }
         return resultado;
     }
 
-    /** Crea un vehículo virtual único (comportamiento original). */
-    private static VehiculoVirtual crearVirtualUnico(Vehiculo veh,
-                                                     int inicioIdx,
-                                                     int finIdx,
-                                                     Long ahoraSeg) {
-        long salidaSeg = veh.horaSalida().toSecondOfDay();
-        if (ahoraSeg != null) salidaSeg = Math.max(salidaSeg, ahoraSeg);
-        long limiteSeg = veh.horaFin() == null ? -1 : veh.horaFin().toSecondOfDay();
-        return new VehiculoVirtual(veh, inicioIdx, finIdx, salidaSeg, limiteSeg, veh.capacidad(), 0, 1, 0L);
+    /** Apertura del depósito en segundos desde las 00:00. */
+    private static long apertura(Deposito d) {
+        return d.ventanaDesde().toSecondOfDay();
     }
 
-    /**
-     * Crea múltiples vehículos virtuales para un vehículo con maxViajes > 1.
-     * <p>
-     * La jornada total (desde horaSalida hasta horaFin) se comparte entre los viajes. El tiempo
-     * de estadía en depósito ({@link Deposito#estadiaMin()}) se usa para escalonar la salida de
-     * los viajes siguientes: el viaje {@code k} no puede salir antes de
-     * {@code horaSalida + k * estadiaMin}, que es una cota inferior del regreso del viaje anterior
-     * más la carga/descarga. El regreso de cada viaje sigue limitado por {@code horaFin}.
-     */
-    private static List<VehiculoVirtual> crearVirtualesMultiViaje(Vehiculo veh,
-                                                                   int inicioIdx,
-                                                                   int finIdx,
-                                                                   Deposito depositoSalida,
-                                                                   Deposito depositoLlegada,
-                                                                   Long ahoraSeg,
-                                                                   int maxViajes) {
-        List<VehiculoVirtual> virtuales = new ArrayList<>();
-        long salidaBase = veh.horaSalida().toSecondOfDay();
-        if (ahoraSeg != null) salidaBase = Math.max(salidaBase, ahoraSeg);
-        long limiteBase = veh.horaFin() == null ? -1 : veh.horaFin().toSecondOfDay();
+    /** Desde esta hora, el cierre se toma como "sin cierre" (23:59, 23:59:59 y LocalTime.MAX). */
+    private static final LocalTime CIERRE_SIN_LIMITE = LocalTime.of(23, 59);
 
-        // Tiempo de estadía en depósito (en segundos) para carga/descarga entre viajes
-        long estadiaSeg = Math.max(depositoSalida.estadiaMin(), depositoLlegada.estadiaMin()) * 60L;
+    /** Cierre del depósito en segundos desde las 00:00, o SIN_LIMITE si no tiene horario de cierre. */
+    private static long cierre(Deposito d) {
+        return d.ventanaHasta().isBefore(CIERRE_SIN_LIMITE)
+                ? d.ventanaHasta().toSecondOfDay()
+                : ModeloRuteo.SIN_LIMITE;
+    }
 
-        for (int viaje = 0; viaje < maxViajes; viaje++) {
-            long salidaViaje = salidaBase + viaje * estadiaSeg;
-            virtuales.add(new VehiculoVirtual(
-                    veh, inicioIdx, finIdx, salidaViaje, limiteBase, veh.capacidad(), viaje, maxViajes, estadiaSeg));
-        }
-        return virtuales;
+    /** El menor de dos límites, ignorando los que valen SIN_LIMITE. */
+    private static long minimoLimite(long a, long b) {
+        if (a == ModeloRuteo.SIN_LIMITE) return b;
+        if (b == ModeloRuteo.SIN_LIMITE) return a;
+        return Math.min(a, b);
     }
 
     /**
@@ -221,6 +222,7 @@ public final class ModeloBuilder {
             int inicio,
             int fin,
             long salidaSeg,
+            long salidaMaxSeg,
             long limiteSeg,
             long capacidad,
             int numeroViaje,        // 0-indexed: 0 = primer viaje, 1 = segundo, etc.

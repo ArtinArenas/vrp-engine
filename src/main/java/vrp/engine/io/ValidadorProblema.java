@@ -37,6 +37,9 @@ public final class ValidadorProblema {
             if (d.coordenada() == null) {
                 errores.add(new ErrorLectura(d.id(), "El deposito debe tener coordenadas (latitud y longitud)"));
             }
+            if (d.ventanaDesde().isAfter(d.ventanaHasta())) {
+                errores.add(new ErrorLectura(d.id(), "El horario del deposito tiene apertura posterior al cierre"));
+            }
         }
 
         for (Entrega e : p.entregas()) {

@@ -3,11 +3,13 @@ package vrp.engine.solver;
 import com.google.ortools.Loader;
 import com.google.ortools.constraintsolver.Assignment;
 import com.google.ortools.constraintsolver.FirstSolutionStrategy;
+import com.google.ortools.constraintsolver.IntVar;
 import com.google.ortools.constraintsolver.LocalSearchMetaheuristic;
 import com.google.ortools.constraintsolver.RoutingDimension;
 import com.google.ortools.constraintsolver.RoutingIndexManager;
 import com.google.ortools.constraintsolver.RoutingModel;
 import com.google.ortools.constraintsolver.RoutingSearchParameters;
+import com.google.ortools.constraintsolver.Solver;
 import com.google.ortools.constraintsolver.main;
 import com.google.protobuf.Duration;
 import java.util.ArrayList;
@@ -17,12 +19,12 @@ import vrp.engine.routing.MatrizRuteo;
 /**
  * Solver VRP basado en OR-Tools con soporte para:
  * - Capacidad heterogénea por vehículo
- * - Ventanas horarias en clientes y depósitos
+ * - Ventanas horarias en clientes y horario de depósitos
  * - Jornada laboral (horaSalida/horaFin)
  * - Omisión penalizada de clientes
  * - Balanceo opcional de rutas
  * - <b>Múltiples viajes por vehículo (maxViajes)</b>: virtualiza vehículos en copias/turnos
- *   y escalona la salida de cada turno según el tiempo de estadía en depósito.
+ *   y encadena cada turno con el regreso del anterior más la estadía en depósito.
  */
 public final class OrToolsVrpSolver implements VrpSolver {
 
@@ -65,15 +67,7 @@ public final class OrToolsVrpSolver implements VrpSolver {
             long index = manager.nodeToIndex(i);
             dimTiempo.cumulVar(index).setRange(modelo.desdeSeg()[i], modelo.hastaSeg()[i]);
         }
-        for (int v = 0; v < nv; v++) {
-            // Salida fija; el regreso tiene un límite duro, salvo que el viaje mínimo ya lo supere.
-            long salida = modelo.salidaSeg()[v];
-            dimTiempo.cumulVar(routing.start(v)).setRange(salida, salida);
-            if (modelo.limiteSeg()[v] >= 0) {
-                long minimo = salida + tiempo[modelo.inicios()[v]][modelo.fines()[v]];
-                dimTiempo.cumulVar(routing.end(v)).setMax(Math.max(modelo.limiteSeg()[v], minimo));
-            }
-        }
+        restringirHorarios(routing, dimTiempo, modelo, tiempo);
 
         // Capacidad por vehículo (la flota es heterogénea).
         final int demandaCb = routing.registerUnaryTransitCallback((long desde) ->
@@ -121,6 +115,57 @@ public final class OrToolsVrpSolver implements VrpSolver {
             if (solucion.value(routing.nextVar(index)) == index) omitidos.add(i);
         }
         return new SolucionVrp(rutas, omitidos, false);
+    }
+
+    /**
+     * Horarios de cada vehículo virtual:
+     * <ul>
+     *   <li>el primer viaje sale a su salida más temprana; los siguientes, no antes de ella;</li>
+     *   <li>un vehículo usado no sale después de {@code salidaMaxSeg} ni vuelve después de
+     *       {@code limiteSeg}; uno sin entregas no queda atado a esos límites;</li>
+     *   <li>un viaje solo se usa si se usó el anterior, y sale recién cuando el anterior volvió
+     *       y pasó la estadía en el depósito.</li>
+     * </ul>
+     */
+    private static void restringirHorarios(RoutingModel routing, RoutingDimension dimTiempo, ModeloRuteo modelo,
+                                           long[][] tiempo) {
+        Solver cp = routing.solver();
+        final long h = ModeloRuteo.HORIZONTE_SEG;
+        for (int v = 0; v < modelo.vehiculos().size(); v++) {
+            IntVar salida = dimTiempo.cumulVar(routing.start(v));
+            IntVar regreso = dimTiempo.cumulVar(routing.end(v));
+            IntVar usado = routing.activeVehicleVar(v);
+            int anterior = modelo.viajeAnterior()[v];
+
+            if (anterior < 0) {
+                salida.setRange(modelo.salidaSeg()[v], modelo.salidaSeg()[v]);
+            } else {
+                salida.setMin(modelo.salidaSeg()[v]);
+                IntVar usadoAnterior = routing.activeVehicleVar(anterior);
+                IntVar regresoAnterior = dimTiempo.cumulVar(routing.end(anterior));
+                // Sin usar el viaje anterior no se usa este.
+                cp.addConstraint(cp.makeLessOrEqual(usado, usadoAnterior));
+                // salida >= regresoAnterior + estadía, si este viaje se usa.
+                cp.addConstraint(cp.makeGreaterOrEqual(salida,
+                        cp.makeSum(regresoAnterior, cp.makeProd(usado, modelo.estadiaDepositoSeg(anterior)))));
+            }
+            // valor <= límite solo si el vehículo se usa: valor + h * usado <= límite + h.
+            if (modelo.salidaMaxSeg()[v] != ModeloRuteo.SIN_LIMITE) {
+                cp.addConstraint(cp.makeLessOrEqual(
+                        cp.makeSum(salida, cp.makeProd(usado, h)), modelo.salidaMaxSeg()[v] + h));
+            }
+            if (modelo.limiteSeg()[v] != ModeloRuteo.SIN_LIMITE) {
+                long limite = modelo.limiteSeg()[v];
+                // Como antes: en el primer viaje el límite no baja del regreso directo, por si la
+                // salida ya es tardía.
+                if (anterior < 0) {
+                    long tiempoDirecto = modelo.salidaSeg()[v] + tiempo[modelo.inicios()[v]][modelo.fines()[v]];
+                    limite = Math.max(limite, tiempoDirecto);
+                }
+                cp.addConstraint(cp.makeLessOrEqual(
+                        cp.makeSum(regreso, cp.makeProd(usado, h)), limite + h));
+            }
+        }
     }
 
     /** Matriz de costo del arco: distancia en metros o tiempo en segundos. */

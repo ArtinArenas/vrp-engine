@@ -145,4 +145,54 @@ class ModeloBuilderTest {
         assertEquals(List.of(10L, 10L, 10L, 20L), List.of(m.capacidad()[0], m.capacidad()[1],
                 m.capacidad()[2], m.capacidad()[3]));
     }
+
+    private static Deposito depositoConHorario(LocalTime abre, LocalTime cierra) {
+        return new Deposito("D1", "D1", D1.coordenada(), abre, cierra, 0);
+    }
+
+    @Test
+    void elHorarioDelDepositoAcotaSalidaYRegreso() {
+        Vehiculo v = Problemas.vehiculo("V1", 10, LocalTime.of(7, 0), LocalTime.of(20, 0), 1);
+        ModeloRuteo m = construir(Problemas.problema(
+                depositoConHorario(LocalTime.of(9, 0), LocalTime.of(18, 0)), List.of(E1), v), Map.of(), null);
+
+        assertEquals(9 * 3600, m.salidaSeg()[0], "la salida espera la apertura");
+        assertEquals(18 * 3600, m.salidaMaxSeg()[0]);
+        assertEquals(18 * 3600, m.limiteSeg()[0], "el cierre es anterior al fin de jornada");
+    }
+
+    @Test
+    void unCierreDe2359NoLimita() {
+        Vehiculo v = new Vehiculo("V1", null, 10, LocalTime.of(8, 0), null, null, null, 1);
+        for (LocalTime cierre : List.of(LocalTime.of(23, 59), LocalTime.of(23, 59, 59), LocalTime.MAX)) {
+            ModeloRuteo m = construir(Problemas.problema(
+                    depositoConHorario(LocalTime.MIN, cierre), List.of(E1), v), Map.of(), null);
+            assertEquals(ModeloRuteo.SIN_LIMITE, m.limiteSeg()[0], cierre.toString());
+            assertEquals(ModeloRuteo.SIN_LIMITE, m.salidaMaxSeg()[0], cierre.toString());
+        }
+    }
+
+    @Test
+    void desdeUnaPosicionGpsNoAplicaElHorarioDeSalidaDelDeposito() {
+        Vehiculo v = Problemas.vehiculo("V1", 10);
+        ModeloRuteo m = construir(Problemas.problema(
+                        depositoConHorario(LocalTime.of(9, 0), LocalTime.of(18, 0)), List.of(E1), v),
+                Map.of("V1", Problemas.c(-34.605, -58.505)), null);
+
+        assertEquals(8 * 3600, m.salidaSeg()[0]);
+        assertEquals(ModeloRuteo.SIN_LIMITE, m.salidaMaxSeg()[0]);
+        assertEquals(18 * 3600, m.limiteSeg()[0], "el regreso igual debe ser antes del cierre");
+    }
+
+    @Test
+    void losViajesConocenSuViajeAnterior() {
+        Vehiculo unViaje = Problemas.vehiculo("V1", 10);
+        Vehiculo tresViajes = Problemas.vehiculo("V2", 10, LocalTime.of(8, 0), LocalTime.of(18, 0), 3);
+        ModeloRuteo m = construir(Problemas.problema(D1, List.of(E1), unViaje, tresViajes), Map.of(), null);
+
+        assertEquals(-1, m.viajeAnterior()[0], "V1 tiene un solo viaje");
+        assertEquals(-1, m.viajeAnterior()[1], "primer viaje de V2");
+        assertEquals(1, m.viajeAnterior()[2]);
+        assertEquals(2, m.viajeAnterior()[3]);
+    }
 }

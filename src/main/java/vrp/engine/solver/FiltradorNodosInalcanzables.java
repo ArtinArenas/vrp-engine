@@ -129,6 +129,7 @@ public final class FiltradorNodosInalcanzables {
 
         // Arrays por vehículo (sin cambios en longitud)
         long[] nuevaSalida = original.salidaSeg().clone();
+        long[] nuevaSalidaMax = original.salidaMaxSeg().clone();
         long[] nuevoLimite = original.limiteSeg().clone();
         long[] nuevaCapacidad = original.capacidad().clone();
 
@@ -172,6 +173,7 @@ public final class FiltradorNodosInalcanzables {
                 filtrarEntregas(original, nodosAccesibles),
                 nuevoPrimerNodoEntrega,
                 nuevaSalida,
+                nuevaSalidaMax,
                 nuevoLimite,
                 nuevaCapacidad,
                 nuevaDemanda,
@@ -179,7 +181,8 @@ public final class FiltradorNodosInalcanzables {
                 nuevoDesde,
                 nuevoHasta,
                 nuevaPenalizacion,
-                nuevaEstadiaDeposito);
+                nuevaEstadiaDeposito,
+                original.viajeAnterior().clone());
     }
 
     /** Filtra la lista de entregas para mantener solo las accesibles. */

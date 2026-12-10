@@ -35,7 +35,13 @@ public final class Simulador {
 
     /** Recorre la ruta calculando llegada, espera, servicio y regreso de un vehículo. */
     public static Resultado simular(ModeloRuteo modelo, MatrizRuteo matriz, int vehiculo, List<Integer> nodos) {
-        long t = modelo.salidaSeg()[vehiculo];
+        return simular(modelo, matriz, vehiculo, nodos, modelo.salidaSeg()[vehiculo]);
+    }
+
+    /** Igual que {@link #simular(ModeloRuteo, MatrizRuteo, int, List)}, saliendo a la hora indicada. */
+    public static Resultado simular(ModeloRuteo modelo, MatrizRuteo matriz, int vehiculo, List<Integer> nodos,
+                                    long salidaSeg) {
+        long t = salidaSeg;
         int anterior = modelo.inicios()[vehiculo];
         List<Paso> pasos = new ArrayList<>();
 
@@ -51,7 +57,7 @@ public final class Simulador {
 
         int fin = modelo.fines()[vehiculo];
         long viajeRegreso = matriz.tiemposSeg()[anterior][fin];
-        return new Resultado(pasos, modelo.salidaSeg()[vehiculo], t + viajeRegreso,
+        return new Resultado(pasos, salidaSeg, t + viajeRegreso,
                 matriz.distanciasM()[anterior][fin], viajeRegreso);
     }
 }

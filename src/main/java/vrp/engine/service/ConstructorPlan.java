@@ -54,10 +54,16 @@ final class ConstructorPlan {
         double distanciaTotal = 0;
         long duracionTotal = 0;
 
+        long[] regresos = new long[modelo.vehiculos().size()];
         for (int v = 0; v < modelo.vehiculos().size(); v++) {
             List<Integer> nodos = nodosDe(solucion, v);
+            // Un viaje siguiente sale cuando volvió el anterior y pasó la estadía en el depósito.
+            long salida = modelo.salidaSeg()[v];
+            int anterior = modelo.viajeAnterior()[v];
+            if (anterior >= 0) salida = Math.max(salida, regresos[anterior] + modelo.estadiaDepositoSeg(anterior));
             // Los horarios se calculan con la matriz, respetando la espera por ventanas horarias.
-            Simulador.Resultado sim = Simulador.simular(modelo, matriz, v, nodos);
+            Simulador.Resultado sim = Simulador.simular(modelo, matriz, v, nodos, salida);
+            regresos[v] = sim.regresoSeg();
 
             Coordenada origen = modelo.coordenadas().get(modelo.inicios()[v]);
             Coordenada destino = modelo.coordenadas().get(modelo.fines()[v]);

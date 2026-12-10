@@ -14,6 +14,7 @@ public record ModeloRuteo(
         List<Entrega> entregas,
         int primerNodoEntrega,
         long[] salidaSeg,
+        long[] salidaMaxSeg,
         long[] limiteSeg,
         long[] capacidad,
         long[] demanda,
@@ -21,9 +22,18 @@ public record ModeloRuteo(
         long[] desdeSeg,
         long[] hastaSeg,
         long[] penalizacion,
-        long[] estadiaDepositoSeg) {
+        long[] estadiaDepositoSeg,
+        int[] viajeAnterior) {
 
     public static final long HORIZONTE_SEG = 172_800L;
+
+    /** Valor de {@link #salidaMaxSeg} y {@link #limiteSeg} cuando no hay límite. */
+    public static final long SIN_LIMITE = -1L;
+
+    // salidaSeg: salida más temprana de cada vehículo virtual (jornada, hora actual y apertura del depósito).
+    // salidaMaxSeg: salida más tardía (cierre del depósito de salida) o SIN_LIMITE.
+    // limiteSeg: regreso más tardío (fin de jornada y cierre del depósito de llegada) o SIN_LIMITE.
+    // viajeAnterior: vehículo virtual del viaje anterior del mismo vehículo físico, o -1 si es el primero.
 
     /** Cantidad total de nodos del modelo. */
     public int nodos() {

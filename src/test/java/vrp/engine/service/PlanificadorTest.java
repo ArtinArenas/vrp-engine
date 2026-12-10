@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -364,5 +365,86 @@ class PlanificadorTest {
 
         RutaImposible imposible = assertInstanceOf(RutaImposible.class, resultado);
         assertEquals(2, imposible.errores().size());
+    }
+
+    /** Planificador con OR-Tools y todos los pares a 1 km / 10 min. */
+    private static Planificador uniformeConOrTools() {
+        return new Planificador(MatrizUniforme.de(1_000, 600), GeometriaFija.correcta(), new OrToolsVrpSolver(),
+                new ParametrosSolver(Objetivo.DISTANCIA, 1, 10_000_000L, 0L, true));
+    }
+
+    private static Deposito depositoConHorario(LocalTime abre, LocalTime cierra, int estadiaMin) {
+        return new Deposito("D1", "D1", D1.coordenada(), abre, cierra, estadiaMin);
+    }
+
+    @Test
+    void elSegundoViajeSaleCuandoVuelveElPrimeroMasLaEstadia() {
+        // Capacidad 1 y dos entregas de demanda 1: hacen falta dos viajes.
+        Deposito deposito = Problemas.deposito("D1", -34.60, -58.50, 15);
+        Vehiculo camion = Problemas.vehiculo("V1", 1, LocalTime.of(8, 0), LocalTime.of(18, 0), 2);
+        ProblemaVRP problema = Problemas.problema(deposito, List.of(
+                Problemas.entrega("E1", -34.61, -58.51, 1), Problemas.entrega("E2", -34.62, -58.52, 1)), camion);
+
+        PlanDeRuteo plan = ((PlanGenerado) uniformeConOrTools().planificar(problema, Map.of(), null, 1)).plan();
+
+        assertEquals(EstadoPlan.VALIDO, plan.estado());
+        var primero = plan.rutas().get(0);
+        var segundo = plan.rutas().get(1);
+        assertEquals(1, primero.paradas().size());
+        assertEquals(1, segundo.paradas().size());
+        // Viaje 1: 8:00 + 10' + 5' de servicio + 10' = 8:25. Viaje 2: 8:25 + 15' de estadía = 8:40.
+        assertEquals(LocalDateTime.of(2026, 10, 26, 8, 25), primero.regreso());
+        assertEquals(LocalDateTime.of(2026, 10, 26, 8, 40), segundo.salida());
+        assertEquals(LocalDateTime.of(2026, 10, 26, 8, 50), segundo.paradas().get(0).eta());
+    }
+
+    @Test
+    void sinTiempoParaElSegundoViajeSeOmiteLaEntrega() {
+        // Jornada hasta 8:45: el segundo viaje saldría 8:40 y volvería 9:05.
+        Deposito deposito = Problemas.deposito("D1", -34.60, -58.50, 15);
+        Vehiculo camion = Problemas.vehiculo("V1", 1, LocalTime.of(8, 0), LocalTime.of(8, 45), 2);
+        ProblemaVRP problema = Problemas.problema(deposito, List.of(
+                Problemas.entrega("E1", -34.61, -58.51, 1), Problemas.entrega("E2", -34.62, -58.52, 1)), camion);
+
+        PlanDeRuteo plan = ((PlanGenerado) uniformeConOrTools().planificar(problema, Map.of(), null, 1)).plan();
+
+        assertEquals(EstadoPlan.REQUIERE_CONFIRMACION, plan.estado());
+        assertEquals(1, plan.omisiones().size());
+        assertEquals(1, plan.rutas().stream().mapToInt(r -> r.paradas().size()).sum());
+    }
+
+    @Test
+    void laSalidaEsperaQueAbraElDeposito() {
+        ProblemaVRP problema = Problemas.problema(depositoConHorario(LocalTime.of(9, 0), LocalTime.of(20, 0), 0),
+                List.of(E1), V1);
+
+        PlanDeRuteo plan = ((PlanGenerado) uniformeConOrTools().planificar(problema, Map.of(), null, 1)).plan();
+
+        assertEquals(LocalDateTime.of(2026, 10, 26, 9, 0), plan.rutas().get(0).salida());
+        assertEquals(LocalDateTime.of(2026, 10, 26, 9, 10), plan.rutas().get(0).paradas().get(0).eta());
+    }
+
+    @Test
+    void siNoLlegaAVolverAntesDelCierreSeOmiteLaEntrega() {
+        // Cierra 8:20; la ruta más corta vuelve 8:25.
+        ProblemaVRP problema = Problemas.problema(depositoConHorario(LocalTime.of(6, 0), LocalTime.of(8, 20), 0),
+                List.of(E1), V1);
+
+        PlanDeRuteo plan = ((PlanGenerado) uniformeConOrTools().planificar(problema, Map.of(), null, 1)).plan();
+
+        assertEquals(EstadoPlan.REQUIERE_CONFIRMACION, plan.estado());
+        assertEquals("E1", plan.omisiones().get(0).entregaId());
+        assertTrue(plan.rutas().get(0).paradas().isEmpty());
+    }
+
+    @Test
+    void unDepositoQueAbreDespuesDeCerrarEsInvalido() {
+        ProblemaVRP problema = Problemas.problema(depositoConHorario(LocalTime.of(18, 0), LocalTime.of(8, 0), 0),
+                List.of(E1), V1);
+
+        ResultadoFase2 resultado = porDefecto().planificar(problema, Map.of(), null, 1);
+
+        ProblemaInvalido invalido = assertInstanceOf(ProblemaInvalido.class, resultado);
+        assertTrue(invalido.errores().stream().anyMatch(e -> e.mensaje().contains("apertura posterior al cierre")));
     }
 }

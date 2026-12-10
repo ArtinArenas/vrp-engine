@@ -15,7 +15,11 @@ API que lo usa (por ejemplo, el backend de `Solucion_VRP`).
   - capacidad heterogénea por vehículo;
   - ventanas horarias por entrega y jornada por vehículo (`horaSalida` / `horaFin`);
   - depósitos de salida y llegada distintos por vehículo;
-  - varios viajes por vehículo (`maxViajes`) con tiempo de estadía en el depósito;
+  - horario de los depósitos: la salida espera a que abra el depósito y el regreso (y cada
+    recarga entre viajes) debe ser antes del cierre. Un cierre de 23:59 o posterior se toma
+    como "sin cierre";
+  - varios viajes por vehículo (`maxViajes`): cada viaje sale recién cuando volvió el anterior
+    y pasó la estadía en el depósito;
   - omisión penalizada de entregas según su prioridad;
   - balanceo opcional entre rutas;
   - objetivo por distancia o por tiempo.
@@ -141,7 +145,7 @@ ResultadoPlanificacion resultado = motor.reoptimizar(plan, cambios);
 | `PlanGenerado` | Se armó un plan. Su estado es `VALIDO`, o `REQUIERE_CONFIRMACION` si hay omisiones. |
 | `RutaImposible` | Falta una ruta necesaria (en modo estricto, o entre inicio y fin de un vehículo). |
 | `ProveedorNoDisponible` | Ningún servicio de ruteo pudo calcular la matriz. |
-| `ProblemaInvalido` | Los datos de entrada no pasan la validación. |
+| `ProblemaInvalido` | Los datos de entrada no pasan la validación (por ejemplo, un depósito que abre después de cerrar). |
 
 Motivos de omisión de una entrega: `SIN_RUTA`, `CAPACIDAD_INDIVIDUAL`,
 `VENTANA_HORARIA_IMPOSIBLE`, `RESTRICCIONES_COMBINADAS` y `SIN_SOLUCION`.
