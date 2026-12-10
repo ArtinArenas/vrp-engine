@@ -37,9 +37,9 @@ API que lo usa (por ejemplo, el backend de `Solucion_VRP`).
   [OSRM](https://project-osrm.org/). Si se configuran los dos, se usan en cadena: si uno
   falla o deja pares sin ruta, se completa con el otro.
 
-El `pom.xml` hereda de `org.example:vrp-parent:1.0-SNAPSHOT`, que fija las versiones de Java,
-OR-Tools, Jackson, Apache POI, Commons CSV y JUnit. Ese POM padre tiene que estar instalado en
-el repositorio local de Maven (`~/.m2`) o disponible en `../pom.xml`.
+El proyecto es independiente: el `pom.xml` define todas las versiones (OR-Tools, Jackson,
+Apache POI, Commons CSV, SLF4J y JUnit) y se publica como `org.example:vrp-engine:1.0-SNAPSHOT`.
+Para usarlo desde otro proyecto local: `mvn install`.
 
 ## Compilar y probar
 
