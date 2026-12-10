@@ -313,4 +313,70 @@ class ReoptimizadorTest {
         assertTrue(cambios.devolverADeposito().isEmpty());
         assertTrue(cambios.reprogramar().isEmpty());
     }
+
+    /** V2 con dos viajes y 15' de estadía: viaje 1 con E1 entregada y E2 pendiente; viaje 2 con E3. */
+    private static final Deposito D_ESTADIA = Problemas.deposito("D1", -34.60, -58.50, 15);
+    private static final Vehiculo V2 = Problemas.vehiculo("V2", 10, java.time.LocalTime.of(8, 0),
+            java.time.LocalTime.of(18, 0), 2);
+    private static final Entrega E3 = Problemas.entrega("E3", -34.63, -58.53);
+
+    private static PlanDeRuteo planDosViajes() {
+        PlanDeRuteo plan = Planes.plan(D_ESTADIA, List.of(
+                Planes.ruta(V2, D_ESTADIA, List.of(E1, E2)),
+                Planes.ruta(V2, D_ESTADIA, List.of(E3))));
+        return Planes.conEstado(plan, "E1", EstadoParada.ENTREGADO);
+    }
+
+    private static CambiosJornada prioridadDeE2(List<PosicionVehiculo> posiciones) {
+        return new CambiosJornada(Planes.aLas(9, 20), posiciones,
+                List.of(new ModificacionEntrega("E2", null, false, 2, null)), List.of(), List.of());
+    }
+
+    @Test
+    void sinGpsElViajeEnCursoParteDeSuUltimaParadaCerrada() {
+        PlanDeRuteo nuevo = plan(reoptimizador().reoptimizar(planDosViajes(), prioridadDeE2(List.of())));
+
+        RutaVehiculo enCurso = nuevo.rutas().get(0);
+        assertEquals(E1.coordenada(), enCurso.posicionActual(), "no la del viaje siguiente");
+        assertEquals("E2", enCurso.paradas().get(1).entrega().id());
+        // 9:20 + 10' desde E1.
+        assertEquals(Planes.aLas(9, 30), enCurso.paradas().get(1).eta());
+    }
+
+    @Test
+    void elViajeSiguienteSaleDelDepositoCuandoVuelveElEnCursoMasLaEstadia() {
+        PlanDeRuteo nuevo = plan(reoptimizador().reoptimizar(planDosViajes(), prioridadDeE2(List.of())));
+
+        RutaVehiculo siguiente = nuevo.rutas().get(1);
+        // El viaje en curso vuelve 9:30 + 5' + 10' = 9:45; con 15' de estadía sale 10:00.
+        assertEquals(Planes.aLas(9, 45), nuevo.rutas().get(0).regreso());
+        assertEquals(Planes.aLas(10, 0), siguiente.salida());
+        assertEquals(Planes.aLas(10, 10), siguiente.paradas().get(0).eta());
+        assertEquals(null, siguiente.posicionActual(), "todavía no salió");
+    }
+
+    @Test
+    void conGpsSoloElViajeEnCursoParteDeLaPosicionReportada() {
+        Coordenada gps = new Coordenada(-34.615, -58.515);
+        PlanDeRuteo nuevo = plan(reoptimizador().reoptimizar(planDosViajes(),
+                prioridadDeE2(List.of(new PosicionVehiculo("V2", gps, Planes.aLas(9, 19))))));
+
+        assertEquals(gps, nuevo.rutas().get(0).posicionActual());
+        assertEquals(D_ESTADIA.coordenada(), nuevo.rutas().get(1).origen());
+        assertEquals(null, nuevo.rutas().get(1).posicionActual());
+        assertEquals(Planes.aLas(10, 0), nuevo.rutas().get(1).salida());
+    }
+
+    @Test
+    void cambiarElSegundoViajeNoTocaElPrimero() {
+        PlanDeRuteo original = planDosViajes();
+        CambiosJornada cambios = new CambiosJornada(Planes.aLas(9, 20), List.of(),
+                List.of(new ModificacionEntrega("E3", null, false, 2, null)), List.of(), List.of());
+
+        PlanDeRuteo nuevo = plan(reoptimizador().reoptimizar(original, cambios));
+
+        assertSame(original.rutas().get(0), nuevo.rutas().get(0));
+        // El viaje 1 del plan vuelve 9:30 (Planes.ruta); con 15' de estadía, el 2 sale 9:45.
+        assertEquals(Planes.aLas(9, 45), nuevo.rutas().get(1).salida());
+    }
 }

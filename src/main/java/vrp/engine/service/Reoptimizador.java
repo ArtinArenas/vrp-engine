@@ -3,6 +3,7 @@ package vrp.engine.service;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -48,21 +49,22 @@ public final class Reoptimizador {
         Map<String, ModificacionEntrega> modificaciones = new HashMap<>();
         modificacionesEfectivas(cambios).forEach(m -> modificaciones.put(m.entregaId(), m));
 
-        // Solo se recalculan las rutas afectadas; el resto queda intacto.
-        List<RutaVehiculo> afectadas = plan.rutas().stream()
-                .filter(r -> afectada(r, modificaciones))
-                .toList();
-        if (afectadas.isEmpty()) return new PlanGenerado(plan);
+        // Solo se recalculan las rutas afectadas y los viajes siguientes del mismo vehículo.
+        Set<Integer> aRecalcular = rutasARecalcular(plan, modificaciones);
+        if (aRecalcular.isEmpty()) return new PlanGenerado(plan);
 
-        Map<String, Coordenada> posiciones = posicionesActuales(plan, cambios);
-        long ahoraSeg = Duration.between(plan.fecha().atStartOfDay(), cambios.ahora()).getSeconds();
+        long ahoraSeg = segundosDelDia(plan, cambios.ahora());
+        Map<Integer, Coordenada> posiciones = posicionesActuales(plan, cambios);
+        Map<Integer, Integer> anteriores = viajesAnteriores(plan);
+        Set<Integer> enCurso = viajesEnCurso(plan);
 
         // La clave es la posición de la ruta en el plan, no el id del vehículo: un vehículo con
         // maxViajes > 1 aparece en varias rutas con el mismo id y no deben pisarse entre sí.
         Map<Integer, PlanDeRuteo> parciales = new LinkedHashMap<>();
+        Map<Integer, Coordenada> posicionesUsadas = new HashMap<>();
         for (int indice = 0; indice < plan.rutas().size(); indice++) {
+            if (!aRecalcular.contains(indice)) continue;
             RutaVehiculo ruta = plan.rutas().get(indice);
-            if (!afectada(ruta, modificaciones)) continue;
 
             ProblemaVRP sub = subproblema(plan, ruta, modificaciones);
 
@@ -71,18 +73,88 @@ public final class Reoptimizador {
                 return new RutaImposible(List.of());
             }
 
-            // El chofer parte de su posición actual, no del depósito.
-            Coordenada posicion = posiciones.get(ruta.vehiculo().id());
-            Map<String, Coordenada> posicionPorVehiculo = posicion == null
-                    ? Map.of()
-                    : Map.of(ruta.vehiculo().id(), posicion);
-            ResultadoFase2 fase2 = planificador.planificar(sub, posicionPorVehiculo, ahoraSeg, plan.version() + 1);
+            Map<String, Coordenada> posicionPorVehiculo;
+            long salidaSeg;
+            Integer anterior = anteriores.get(indice);
+            if (enCurso.contains(indice) || anterior == null) {
+                // El viaje en curso (o el próximo) parte de la posición actual, ahora.
+                Coordenada posicion = posiciones.get(indice);
+                posicionPorVehiculo = posicion == null ? Map.of() : Map.of(ruta.vehiculo().id(), posicion);
+                posicionesUsadas.put(indice, posicion);
+                salidaSeg = ahoraSeg;
+            } else {
+                // Un viaje siguiente sale del depósito cuando volvió el anterior y pasó la estadía.
+                RutaVehiculo previa = parciales.containsKey(anterior)
+                        ? parciales.get(anterior).rutas().get(0)
+                        : plan.rutas().get(anterior);
+                posicionPorVehiculo = Map.of();
+                salidaSeg = Math.max(ahoraSeg, segundosDelDia(plan, previa.regreso()) + estadiaSeg(plan, ruta.vehiculo()));
+            }
+            ResultadoFase2 fase2 = planificador.planificar(sub, posicionPorVehiculo, salidaSeg, plan.version() + 1);
             if (!(fase2 instanceof PlanGenerado generado)) return fase2;
             parciales.put(indice, generado.plan());
         }
 
         // Recién con todas las rutas resueltas se arma el plan nuevo: se aplica todo o nada.
-        return new PlanGenerado(fusionar(plan, parciales, posiciones));
+        return new PlanGenerado(fusionar(plan, parciales, posicionesUsadas));
+    }
+
+    /**
+     * Rutas a recalcular: las afectadas y, por cada una, los viajes siguientes del mismo vehículo,
+     * porque su hora de salida depende del regreso del viaje anterior.
+     */
+    private static Set<Integer> rutasARecalcular(PlanDeRuteo plan, Map<String, ModificacionEntrega> modificaciones) {
+        Set<Integer> resultado = new LinkedHashSet<>();
+        Set<String> vehiculosAfectados = new HashSet<>();
+        for (int indice = 0; indice < plan.rutas().size(); indice++) {
+            RutaVehiculo ruta = plan.rutas().get(indice);
+            String id = ruta.vehiculo().id();
+            if (afectada(ruta, modificaciones) || vehiculosAfectados.contains(id)) {
+                resultado.add(indice);
+                vehiculosAfectados.add(id);
+            }
+        }
+        return resultado;
+    }
+
+    /** Para cada ruta, el índice del viaje anterior del mismo vehículo (si lo hay). */
+    private static Map<Integer, Integer> viajesAnteriores(PlanDeRuteo plan) {
+        Map<Integer, Integer> anteriores = new HashMap<>();
+        Map<String, Integer> ultimo = new HashMap<>();
+        for (int indice = 0; indice < plan.rutas().size(); indice++) {
+            String id = plan.rutas().get(indice).vehiculo().id();
+            Integer previo = ultimo.put(id, indice);
+            if (previo != null) anteriores.put(indice, previo);
+        }
+        return anteriores;
+    }
+
+    /**
+     * Viaje en curso de cada vehículo: el primero que todavía tiene paradas por hacer. Si ningún
+     * viaje tiene paradas pendientes, el primero de los que quedan sin cerrar.
+     */
+    private static Set<Integer> viajesEnCurso(PlanDeRuteo plan) {
+        Map<String, Integer> enCurso = new LinkedHashMap<>();
+        for (int indice = 0; indice < plan.rutas().size(); indice++) {
+            RutaVehiculo ruta = plan.rutas().get(indice);
+            if (enCurso.containsKey(ruta.vehiculo().id())) continue;
+            boolean pendiente = ruta.paradas().stream()
+                    .anyMatch(p -> p.entrega() != null && reoptimizable(p));
+            if (pendiente) enCurso.put(ruta.vehiculo().id(), indice);
+        }
+        return new HashSet<>(enCurso.values());
+    }
+
+    /** Estadía en depósito entre viajes: la mayor entre el depósito de salida y el de llegada. */
+    private static long estadiaSeg(PlanDeRuteo plan, Vehiculo v) {
+        Deposito salida = plan.depositoSalida(v);
+        Deposito llegada = plan.depositoLlegada(v);
+        return Math.max(salida.estadiaMin(), llegada.estadiaMin()) * 60L;
+    }
+
+    /** Segundos desde el inicio del día del plan. */
+    private static long segundosDelDia(PlanDeRuteo plan, java.time.LocalDateTime momento) {
+        return Duration.between(plan.fecha().atStartOfDay(), momento).getSeconds();
     }
 
     /** Verifica acciones y modificaciones antes de tocar el plan. */
@@ -225,8 +297,11 @@ public final class Reoptimizador {
                 m.prioridad() != null ? m.prioridad() : e.prioridad());
     }
 
-    /** Posición de partida de cada chofer: GPS reportado, última guardada o última parada cerrada. */
-    private static Map<String, Coordenada> posicionesActuales(PlanDeRuteo plan, CambiosJornada cambios) {
+    /**
+     * Posición de partida de cada ruta (por índice): GPS reportado del vehículo, última guardada
+     * de esa ruta, su última parada cerrada o su origen.
+     */
+    private static Map<Integer, Coordenada> posicionesActuales(PlanDeRuteo plan, CambiosJornada cambios) {
         Map<String, PosicionVehiculo> reportadas = new HashMap<>();
         for (PosicionVehiculo p : cambios.posiciones()) {
             PosicionVehiculo previa = reportadas.get(p.vehiculoId());
@@ -236,13 +311,14 @@ public final class Reoptimizador {
             }
         }
 
-        Map<String, Coordenada> salida = new LinkedHashMap<>();
-        for (RutaVehiculo ruta : plan.rutas()) {
+        Map<Integer, Coordenada> salida = new LinkedHashMap<>();
+        for (int indice = 0; indice < plan.rutas().size(); indice++) {
+            RutaVehiculo ruta = plan.rutas().get(indice);
             String id = ruta.vehiculo().id();
             if (reportadas.containsKey(id)) {
-                salida.put(id, reportadas.get(id).coordenada());
+                salida.put(indice, reportadas.get(id).coordenada());
             } else if (ruta.posicionActual() != null) {
-                salida.put(id, ruta.posicionActual());
+                salida.put(indice, ruta.posicionActual());
             } else {
                 // Sin GPS ni posición guardada se usa la última parada cerrada, o el origen.
                 Coordenada ultima = null;
@@ -252,7 +328,7 @@ public final class Reoptimizador {
                         ultima = p.entrega().coordenada();
                     }
                 }
-                salida.put(id, ultima != null ? ultima : ruta.origen());
+                salida.put(indice, ultima != null ? ultima : ruta.origen());
             }
         }
         return salida;
@@ -261,7 +337,7 @@ public final class Reoptimizador {
     /** Arma el plan nuevo reemplazando solo las rutas recalculadas. */
     private static PlanDeRuteo fusionar(PlanDeRuteo anterior,
                                         Map<Integer, PlanDeRuteo> parciales,
-                                        Map<String, Coordenada> posiciones) {
+                                        Map<Integer, Coordenada> posiciones) {
         List<RutaVehiculo> rutas = new ArrayList<>();
         List<Omision> omisiones = new ArrayList<>(anterior.omisiones());
         List<Omision> nuevasOmisiones = new ArrayList<>();
@@ -277,7 +353,9 @@ public final class Reoptimizador {
                 rutas.add(vieja);
                 continue;
             }
-            rutas.add(fusionarRuta(vieja, parcial.rutas().get(0), posiciones.get(vieja.vehiculo().id())));
+            // Solo el viaje en curso tiene posición de partida; un viaje siguiente todavía no salió.
+            rutas.add(fusionarRuta(vieja, parcial.rutas().get(0), posiciones.containsKey(indice),
+                    posiciones.get(indice)));
             nuevasOmisiones.addAll(parcial.omisiones());
         }
         omisiones.addAll(nuevasOmisiones);
@@ -305,8 +383,12 @@ public final class Reoptimizador {
                 omisiones, advertencias, distancia, duracion);
     }
 
-    /** Reemplaza las paradas de una ruta por las recalculadas; la ruta pasa a ser el tramo restante. */
-    private static RutaVehiculo fusionarRuta(RutaVehiculo vieja, RutaVehiculo nueva, Coordenada posicion) {
+    /**
+     * Reemplaza las paradas de una ruta por las recalculadas; la ruta pasa a ser el tramo restante.
+     * El viaje en curso conserva su hora de salida; un viaje siguiente toma la recalculada.
+     */
+    private static RutaVehiculo fusionarRuta(RutaVehiculo vieja, RutaVehiculo nueva, boolean enCurso,
+                                             Coordenada posicion) {
         Map<String, EstadoParada> estadoPrevio = new HashMap<>();
         for (Parada p : vieja.paradas()) {
             if (p.entrega() != null) estadoPrevio.put(p.entrega().id(), p.estado());
@@ -332,7 +414,8 @@ public final class Reoptimizador {
                     seguiaEnCamino ? EstadoParada.EN_CAMINO : EstadoParada.PENDIENTE));
         }
 
-        return new RutaVehiculo(vieja.vehiculo(), vieja.origen(), posicion, nueva.destino(), vieja.salida(),
+        return new RutaVehiculo(vieja.vehiculo(), vieja.origen(), posicion, nueva.destino(),
+                enCurso ? vieja.salida() : nueva.salida(),
                 nueva.regreso(), paradas, nueva.distanciaRegresoM(), nueva.duracionRegresoSeg(),
                 nueva.polilineaRegreso(), nueva.polilinea(), nueva.distanciaTotalM(), nueva.duracionTotalSeg());
     }

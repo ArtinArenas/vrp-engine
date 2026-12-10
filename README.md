@@ -133,8 +133,12 @@ ResultadoPlanificacion resultado = motor.reoptimizar(plan, cambios);
 ```
 
 - Solo se recalculan las rutas afectadas; las paradas entregadas o canceladas se conservan.
-- Todos los viajes del vehículo salen de la posición indicada. Elegir esa posición (GPS,
-  depósito de origen o último lugar visitado) es responsabilidad de la API.
+- El viaje en curso de cada vehículo sale de la posición indicada, a la hora `ahora`. Elegir
+  esa posición (GPS, depósito de origen o último lugar visitado) es responsabilidad de la API;
+  si no la manda, el motor usa la última parada cerrada de ese viaje o su origen.
+- Si cambia un viaje de un vehículo con varios viajes, los viajes siguientes también se
+  replanifican: salen del depósito cuando vuelve el anterior más la estadía, y pueden
+  reordenarse u omitir entregas que ya no entran.
 - Las entregas en `devolverADeposito` salen del plan: siguen en el vehículo hasta el depósito y
   no participan en la reoptimización.
 
