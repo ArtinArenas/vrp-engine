@@ -96,11 +96,13 @@ public final class OrToolsVrpSolver implements VrpSolver {
             routing.addDisjunction(new long[]{manager.nodeToIndex(i)}, modelo.penalizacion()[i]);
         }
 
-        // Solución inicial rápida y mejora por búsqueda local guiada. Termina cuando la mejor
-        // solución deja de mejorar o, como tope, al vencer el límite de tiempo.
+        // Solución inicial por inserción paralela y mejora por búsqueda local guiada. Termina cuando
+        // la mejor solución deja de mejorar o, como tope, al vencer el límite de tiempo.
+        // No usar PATH_CHEAPEST_ARC: con varios viajes por vehículo no ve que el viaje siguiente
+        // sale recién cuando vuelve el anterior y, con la jornada justa, no encuentra solución.
         RoutingSearchParameters busqueda = main.defaultRoutingSearchParameters()
                 .toBuilder()
-                .setFirstSolutionStrategy(FirstSolutionStrategy.Value.PATH_CHEAPEST_ARC)
+                .setFirstSolutionStrategy(FirstSolutionStrategy.Value.PARALLEL_CHEAPEST_INSERTION)
                 .setLocalSearchMetaheuristic(LocalSearchMetaheuristic.Value.GUIDED_LOCAL_SEARCH)
                 .setTimeLimit(Duration.newBuilder().setSeconds(parametros.tiempoLimiteSeg()).build())
                 .build();
@@ -181,25 +183,35 @@ public final class OrToolsVrpSolver implements VrpSolver {
                 IntVar regresoAnterior = dimTiempo.cumulVar(routing.end(anterior));
                 // Sin usar el viaje anterior no se usa este.
                 cp.addConstraint(cp.makeLessOrEqual(usado, usadoAnterior));
-                // salida >= regresoAnterior + estadía, si este viaje se usa.
-                cp.addConstraint(cp.makeGreaterOrEqual(salida,
-                        cp.makeSum(regresoAnterior, cp.makeProd(usado, modelo.estadiaDepositoSeg(anterior)))));
+                // salida >= regresoAnterior + estadía, solo si este viaje se usa:
+                // salida + h >= regresoAnterior + usado * (estadía + h). Un viaje sin usar queda libre
+                // para salir a su hora mínima y volver directo dentro del límite de regreso.
+                cp.addConstraint(cp.makeGreaterOrEqual(cp.makeSum(salida, h),
+                        cp.makeSum(regresoAnterior, cp.makeProd(usado, modelo.estadiaDepositoSeg(anterior) + h))));
             }
-            // valor <= límite solo si el vehículo se usa: valor + h * usado <= límite + h.
+            // Salida <= cierre del depósito solo si el vehículo se usa: salida + h * usado <= cierre + h.
             if (modelo.salidaMaxSeg()[v] != ModeloRuteo.SIN_LIMITE) {
                 cp.addConstraint(cp.makeLessOrEqual(
                         cp.makeSum(salida, cp.makeProd(usado, h)), modelo.salidaMaxSeg()[v] + h));
             }
             if (modelo.limiteSeg()[v] != ModeloRuteo.SIN_LIMITE) {
                 long limite = modelo.limiteSeg()[v];
+                long regresoDirecto = modelo.salidaSeg()[v] + tiempo[modelo.inicios()[v]][modelo.fines()[v]];
                 // Como antes: en el primer viaje el límite no baja del regreso directo, por si la
                 // salida ya es tardía.
-                if (anterior < 0) {
-                    long tiempoDirecto = modelo.salidaSeg()[v] + tiempo[modelo.inicios()[v]][modelo.fines()[v]];
-                    limite = Math.max(limite, tiempoDirecto);
+                if (anterior < 0) limite = Math.max(limite, regresoDirecto);
+                if (regresoDirecto <= limite) {
+                    // Un viaje sin entregas siempre puede volver directo a tiempo, así que el límite va
+                    // como tope del regreso. La heurística inicial de OR-Tools ve este tope y deja de
+                    // cargar un vehículo cuando ya no entra en la jornada; con la restricción
+                    // condicional de abajo no lo ve y, con muchas entregas, no encontraba solución.
+                    regreso.setMax(limite);
+                } else {
+                    // Caso borde (viaje siguiente que ni vacío vuelve a tiempo): el límite aplica solo
+                    // si se usa. regreso + h * usado <= límite + h.
+                    cp.addConstraint(cp.makeLessOrEqual(
+                            cp.makeSum(regreso, cp.makeProd(usado, h)), limite + h));
                 }
-                cp.addConstraint(cp.makeLessOrEqual(
-                        cp.makeSum(regreso, cp.makeProd(usado, h)), limite + h));
             }
         }
     }
