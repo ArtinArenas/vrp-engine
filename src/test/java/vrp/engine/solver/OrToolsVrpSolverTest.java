@@ -83,6 +83,21 @@ class OrToolsVrpSolverTest {
     }
 
     @Test
+    void unProblemaChicoNoEsperaElLimiteDeTiempo() {
+        ModeloRuteo modelo = modelo(List.of(
+                Problemas.entrega("E1", -34.61, -58.51, 1),
+                Problemas.entrega("E2", -34.62, -58.52, 1)), 10, 1);
+        ParametrosSolver conLimiteAmplio = new ParametrosSolver(Objetivo.DISTANCIA, 10, 10_000_000L, 0L, true);
+
+        long inicio = System.nanoTime();
+        SolucionVrp solucion = new OrToolsVrpSolver().resolver(modelo, matriz(modelo), conLimiteAmplio);
+        long ms = (System.nanoTime() - inicio) / 1_000_000;
+
+        assertTrue(solucion.omitidos().isEmpty());
+        assertTrue(ms < 3_000, "la búsqueda debe cortar al dejar de mejorar, no a los 10 s; tardó " + ms + " ms");
+    }
+
+    @Test
     void omiteLaEntregaQueNoEntraEnLaCapacidad() {
         ModeloRuteo modelo = modelo(List.of(
                 Problemas.entrega("E1", -34.61, -58.51, 2),

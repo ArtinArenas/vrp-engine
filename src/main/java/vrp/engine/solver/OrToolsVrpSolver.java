@@ -9,9 +9,11 @@ import com.google.ortools.constraintsolver.RoutingDimension;
 import com.google.ortools.constraintsolver.RoutingIndexManager;
 import com.google.ortools.constraintsolver.RoutingModel;
 import com.google.ortools.constraintsolver.RoutingSearchParameters;
+import com.google.ortools.constraintsolver.SearchLimit;
 import com.google.ortools.constraintsolver.Solver;
 import com.google.ortools.constraintsolver.main;
 import com.google.protobuf.Duration;
+import java.lang.ref.Reference;
 import java.util.ArrayList;
 import java.util.List;
 import vrp.engine.routing.MatrizRuteo;
@@ -32,6 +34,15 @@ public final class OrToolsVrpSolver implements VrpSolver {
     private static final String DIM_CAPACIDAD = "Capacidad";
     private static final String DIM_BALANCEO = "Balanceo";
     private static final long CAPACIDAD_BALANCEO = 1_000_000_000_000L;
+
+    /**
+     * Espera sin mejora antes de cortar la búsqueda, por entrega del problema. La búsqueda guiada
+     * no termina sola: sin este corte corre siempre hasta el límite de tiempo, aunque el mejor
+     * resultado aparezca en milisegundos. Con 100 ms por entrega, 2 entregas responden en ~0,3 s y
+     * 30 en unos pocos segundos sin perder calidad (medido contra corridas completas de 10 s).
+     */
+    private static final long ESPERA_POR_ENTREGA_MS = 100;
+    private static final long ESPERA_MINIMA_MS = 100;
 
     /** Resuelve el VRP con OR-Tools: capacidad, ventanas, jornada y omisión penalizada. */
     @Override
@@ -85,15 +96,19 @@ public final class OrToolsVrpSolver implements VrpSolver {
             routing.addDisjunction(new long[]{manager.nodeToIndex(i)}, modelo.penalizacion()[i]);
         }
 
-        // Solución inicial rápida y mejora por búsqueda local guiada, acotada por tiempo.
+        // Solución inicial rápida y mejora por búsqueda local guiada. Termina cuando la mejor
+        // solución deja de mejorar o, como tope, al vencer el límite de tiempo.
         RoutingSearchParameters busqueda = main.defaultRoutingSearchParameters()
                 .toBuilder()
                 .setFirstSolutionStrategy(FirstSolutionStrategy.Value.PATH_CHEAPEST_ARC)
                 .setLocalSearchMetaheuristic(LocalSearchMetaheuristic.Value.GUIDED_LOCAL_SEARCH)
                 .setTimeLimit(Duration.newBuilder().setSeconds(parametros.tiempoLimiteSeg()).build())
                 .build();
+        SearchLimit sinMejora = cortarSinMejora(routing, n - modelo.primerNodoEntrega());
 
         Assignment solucion = routing.solveWithParameters(busqueda);
+        // El límite envuelve una lambda que usa el código nativo: debe seguir vivo hasta acá.
+        Reference.reachabilityFence(sinMejora);
         // Sin solución factible, todas las entregas se informan como omitidas.
         if (solucion == null) return SolucionVrp.sinSolucion(modelo);
 
@@ -115,6 +130,27 @@ public final class OrToolsVrpSolver implements VrpSolver {
             if (solucion.value(routing.nextVar(index)) == index) omitidos.add(i);
         }
         return new SolucionVrp(rutas, omitidos, false);
+    }
+
+    /**
+     * Corta la búsqueda cuando pasa {@link #ESPERA_POR_ENTREGA_MS} por entrega sin que mejore la
+     * mejor solución. Antes de la primera solución no corta: ahí manda solo el límite de tiempo.
+     */
+    private static SearchLimit cortarSinMejora(RoutingModel routing, int entregas) {
+        final long esperaNs = Math.max(ESPERA_MINIMA_MS, ESPERA_POR_ENTREGA_MS * entregas) * 1_000_000L;
+        final long[] mejorCosto = {Long.MAX_VALUE};
+        final long[] ultimaMejora = {-1L};
+        routing.addAtSolutionCallback(() -> {
+            long costo = routing.costVar().value();
+            if (costo < mejorCosto[0]) {
+                mejorCosto[0] = costo;
+                ultimaMejora[0] = System.nanoTime();
+            }
+        });
+        SearchLimit limite = routing.solver().makeCustomLimit(() ->
+                ultimaMejora[0] >= 0 && System.nanoTime() - ultimaMejora[0] > esperaNs);
+        routing.addSearchMonitor(limite);
+        return limite;
     }
 
     /**

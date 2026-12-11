@@ -71,7 +71,7 @@ variable de entorno.
 | `Matriz.tamanoBloque` | `MATRIZ_TAMANO_BLOQUE` | `50` | Puntos por bloque al pedir la matriz |
 | `Http.timeoutSeg` | `HTTP_TIMEOUT_SEG` | `30` | Timeout de las llamadas HTTP |
 | `Solver.objetivo` | `SOLVER_OBJETIVO` | `DISTANCIA` | `DISTANCIA` o `TIEMPO` |
-| `Solver.tiempoLimiteSeg` | `SOLVER_TIEMPO_LIMITE` | `10` | Tiempo máximo de búsqueda |
+| `Solver.tiempoLimiteSeg` | `SOLVER_TIEMPO_LIMITE` | `10` | Tope de búsqueda; el solver termina antes si deja de mejorar |
 | `Solver.penalizacionBase` | `SOLVER_PENALIZACION_BASE` | `10000000` | Costo base de omitir una entrega |
 | `Solver.coeficienteBalanceo` | `SOLVER_COEFICIENTE_BALANCEO` | `0` | Peso del balanceo entre rutas (0 = sin balanceo) |
 | `Solver.permitirPuntosDesconectados` | `SOLVER_PERMITIR_PUNTOS_DESCONECTADOS` | `true` | Omitir entregas sin ruta en vez de fallar |
