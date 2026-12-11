@@ -42,7 +42,7 @@ API que lo usa (por ejemplo, el backend de `Solucion_VRP`).
   falla o deja pares sin ruta, se completa con el otro.
 
 El proyecto es independiente: el `pom.xml` define todas las versiones (OR-Tools, Jackson,
-Apache POI, Commons CSV, SLF4J y JUnit) y se publica como `org.example:vrp-engine:1.0-SNAPSHOT`.
+Apache POI, Commons CSV, SLF4J y JUnit) y se publica como `io.github.artinarenas:vrp-engine:1.0.0`.
 Para usarlo desde otro proyecto local: `mvn install`.
 
 ## Compilar y probar
