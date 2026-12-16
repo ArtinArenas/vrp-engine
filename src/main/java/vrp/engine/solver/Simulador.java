@@ -38,11 +38,20 @@ public final class Simulador {
         return simular(modelo, matriz, vehiculo, nodos, modelo.salidaSeg()[vehiculo]);
     }
 
-    /** Igual que {@link #simular(ModeloRuteo, MatrizRuteo, int, List)}, saliendo a la hora indicada. */
+    /**
+     * Igual que {@link #simular(ModeloRuteo, MatrizRuteo, int, List)}, saliendo a la hora indicada.
+     * Si a esa hora llegaria al primer cliente antes de que abra, la salida se demora para llegar
+     * justo a la apertura: esperar en la puerta no adelanta nada (desde el primer servicio en
+     * adelante los horarios son los mismos) y solo inflaba la duracion de la jornada.
+     */
     public static Resultado simular(ModeloRuteo modelo, MatrizRuteo matriz, int vehiculo, List<Integer> nodos,
                                     long salidaSeg) {
-        long t = salidaSeg;
         int anterior = modelo.inicios()[vehiculo];
+        if (!nodos.isEmpty()) {
+            int primero = nodos.getFirst();
+            salidaSeg = Math.max(salidaSeg, modelo.desdeSeg()[primero] - matriz.tiemposSeg()[anterior][primero]);
+        }
+        long t = salidaSeg;
         List<Paso> pasos = new ArrayList<>();
 
         for (int nodo : nodos) {
