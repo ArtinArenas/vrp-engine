@@ -75,16 +75,37 @@ class SimuladorTest {
     }
 
     @Test
-    void laEsperaPorVentanaSeIncluyeEnLaDuracionDelTramo() {
+    void siElPrimerClienteAbreMasTardeLaSalidaSeDemora() {
         VentanaHoraria desdeLasNueve = new VentanaHoraria(LocalTime.of(9, 0), LocalTime.of(12, 0));
 
         Simulador.Resultado r = Simulador.simular(modelo(desdeLasNueve), matriz(), 0, List.of(1, 2));
 
-        assertEquals(9 * 3600, r.pasos().get(0).inicioServicioSeg(), "espera hasta las 9:00");
-        assertEquals(3_600, r.pasos().get(0).duracionSeg(), "10 min de viaje + 50 min de espera");
+        assertEquals(9 * 3600 - 600, r.salidaSeg(), "sale 8:50 para llegar justo a las 9:00");
+        assertEquals(9 * 3600, r.pasos().get(0).inicioServicioSeg());
+        assertEquals(600, r.pasos().get(0).duracionSeg(), "sin espera en la puerta");
         assertEquals(9 * 3600 + 300 + 900, r.pasos().get(1).inicioServicioSeg(), "9:20");
-        assertEquals(900, r.pasos().get(1).duracionSeg(), "sin espera");
         assertEquals(9 * 3600 + 300 + 900 + 300 + 300, r.regresoSeg(), "9:30");
+        assertEquals(r.regresoSeg() - r.salidaSeg(), r.duracionTotalSeg(), "40 min, no 1 h 30");
+    }
+
+    @Test
+    void laSalidaNoSeAdelantaSiElPrimerClienteYaEstaAbierto() {
+        Simulador.Resultado r = Simulador.simular(modelo(null), matriz(), 0, List.of(1, 2));
+
+        assertEquals(OCHO, r.salidaSeg());
+    }
+
+    @Test
+    void laEsperaEnUnaParadaIntermediaSeIncluyeEnLaDuracionDelTramo() {
+        VentanaHoraria desdeLasNueve = new VentanaHoraria(LocalTime.of(9, 0), LocalTime.of(12, 0));
+
+        // E1 abre a las 9; se visita segunda, despues de E2 (sin ventana).
+        Simulador.Resultado r = Simulador.simular(modelo(desdeLasNueve), matriz(), 0, List.of(2, 1));
+
+        assertEquals(OCHO, r.salidaSeg(), "E2 esta abierta: sale a horario");
+        assertEquals(9 * 3600, r.pasos().get(1).inicioServicioSeg(), "espera a que abra E1");
+        assertEquals(9 * 3600 - (OCHO + r.pasos().get(0).duracionSeg() + 300),
+                r.pasos().get(1).duracionSeg(), "el tramo incluye viaje y espera");
     }
 
     @Test
