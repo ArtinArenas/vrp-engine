@@ -399,6 +399,78 @@ class PlanificadorTest {
     }
 
     @Test
+    void conDepositoDeLlegadaDistintoLosViajesIntermediosVuelvenACargarAlDeSalida() {
+        // Sale de D1 y termina la jornada en D2. Capacidad 1 y dos entregas: dos viajes.
+        Deposito d1 = Problemas.deposito("D1", -34.60, -58.50, 15);
+        Deposito d2 = Problemas.deposito("D2", -34.70, -58.40, 15);
+        Vehiculo camion = new Vehiculo("V1", "V1", 1, LocalTime.of(8, 0), LocalTime.of(18, 0), "D1", "D2", 2);
+        ProblemaVRP problema = Problemas.problema(List.of(d1, d2), List.of(
+                Problemas.entrega("E1", -34.61, -58.51, 1), Problemas.entrega("E2", -34.62, -58.52, 1)),
+                List.of(camion));
+
+        PlanDeRuteo plan = ((PlanGenerado) uniformeConOrTools().planificar(problema, Map.of(), null, 1)).plan();
+
+        var primero = plan.rutas().get(0);
+        var segundo = plan.rutas().get(1);
+        // El primer viaje vuelve a D1 (a cargar) y lo informa como su deposito de llegada.
+        assertEquals(d1.coordenada(), primero.destino());
+        assertEquals("D1", plan.depositoLlegada(primero.vehiculo()).id());
+        // El segundo sale de D1 y recien ahi termina en D2.
+        assertEquals(d1.coordenada(), segundo.origen());
+        assertEquals(d2.coordenada(), segundo.destino());
+        assertEquals("D2", plan.depositoLlegada(segundo.vehiculo()).id());
+        // Viaje 1: 8:00 + 10' + 5' + 10' = 8:25 en D1. Viaje 2: 8:25 + 15' de estadia en D1 = 8:40.
+        assertEquals(LocalDateTime.of(2026, 10, 26, 8, 25), primero.regreso());
+        assertEquals(LocalDateTime.of(2026, 10, 26, 8, 40), segundo.salida());
+        assertEquals(LocalDateTime.of(2026, 10, 26, 9, 5), segundo.regreso());
+    }
+
+    @Test
+    void conUnSoloViajeUsadoElVehiculoIgualTerminaEnElDepositoDeLlegada() {
+        Deposito d1 = Problemas.deposito("D1", -34.60, -58.50, 15);
+        Deposito d2 = Problemas.deposito("D2", -34.70, -58.40, 15);
+        Vehiculo camion = new Vehiculo("V1", "V1", 5, LocalTime.of(8, 0), LocalTime.of(18, 0), "D1", "D2", 3);
+        ProblemaVRP problema = Problemas.problema(List.of(d1, d2), List.of(
+                Problemas.entrega("E1", -34.61, -58.51, 1)), List.of(camion));
+
+        PlanDeRuteo plan = ((PlanGenerado) uniformeConOrTools().planificar(problema, Map.of(), null, 1)).plan();
+
+        assertEquals(3, plan.rutas().size());
+        for (int i = 0; i < plan.rutas().size() - 1; i++) {
+            assertEquals(d1.coordenada(), plan.rutas().get(i).destino(), "viaje intermedio " + i);
+        }
+        assertEquals(d2.coordenada(), plan.rutas().getLast().destino(), "el ultimo viaje lleva el vehiculo a D2");
+        for (int i = 1; i < plan.rutas().size(); i++) {
+            assertEquals(d1.coordenada(), plan.rutas().get(i).origen(), "el viaje " + i + " sale de D1");
+            assertTrue(!plan.rutas().get(i).salida().isBefore(plan.rutas().get(i - 1).regreso()),
+                    "el viaje " + i + " sale despues de que vuelva el anterior");
+        }
+    }
+
+    @Test
+    void alReoptimizarUnViajeIntermedioSigueVolviendoAlDepositoDeSalida() {
+        Deposito d1 = Problemas.deposito("D1", -34.60, -58.50, 15);
+        Deposito d2 = Problemas.deposito("D2", -34.70, -58.40, 15);
+        Vehiculo camion = new Vehiculo("V1", "V1", 1, LocalTime.of(8, 0), LocalTime.of(18, 0), "D1", "D2", 2);
+        ProblemaVRP problema = Problemas.problema(List.of(d1, d2), List.of(
+                Problemas.entrega("E1", -34.61, -58.51, 1), Problemas.entrega("E2", -34.62, -58.52, 1)),
+                List.of(camion));
+        PlanDeRuteo plan = ((PlanGenerado) uniformeConOrTools().planificar(problema, Map.of(), null, 1)).plan();
+        String delPrimero = plan.rutas().get(0).paradas().stream()
+                .filter(p -> p.entrega() != null).findFirst().orElseThrow().entrega().id();
+
+        var cambios = new vrp.engine.service.CambiosJornada(LocalDateTime.of(2026, 10, 26, 8, 5), List.of(),
+                List.of(new vrp.engine.service.ModificacionEntrega(delPrimero, null, false, null, 10)),
+                List.of(), List.of());
+        PlanDeRuteo nuevo = ((PlanGenerado) new Reoptimizador(uniformeConOrTools()).reoptimizar(plan, cambios)).plan();
+
+        assertEquals(d1.coordenada(), nuevo.rutas().get(0).destino(), "el viaje 1 vuelve a cargar a D1");
+        assertEquals(d1.coordenada(), nuevo.rutas().get(1).origen());
+        assertEquals(d2.coordenada(), nuevo.rutas().get(1).destino());
+        assertTrue(!nuevo.rutas().get(1).salida().isBefore(nuevo.rutas().get(0).regreso().plusMinutes(15)));
+    }
+
+    @Test
     void sinTiempoParaElSegundoViajeSeOmiteLaEntrega() {
         // Jornada hasta 8:45: el segundo viaje saldría 8:40 y volvería 9:05.
         Deposito deposito = Problemas.deposito("D1", -34.60, -58.50, 15);
