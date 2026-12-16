@@ -145,11 +145,9 @@ public final class Reoptimizador {
         return new HashSet<>(enCurso.values());
     }
 
-    /** Estadía en depósito entre viajes: la mayor entre el depósito de salida y el de llegada. */
+    /** Estadía entre viajes: se carga en el depósito de salida, donde terminan los viajes intermedios. */
     private static long estadiaSeg(PlanDeRuteo plan, Vehiculo v) {
-        Deposito salida = plan.depositoSalida(v);
-        Deposito llegada = plan.depositoLlegada(v);
-        return Math.max(salida.estadiaMin(), llegada.estadiaMin()) * 60L;
+        return plan.depositoSalida(v).estadiaMin() * 60L;
     }
 
     /** Segundos desde el inicio del día del plan. */

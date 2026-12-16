@@ -16,8 +16,9 @@ import vrp.engine.model.Vehiculo;
  * <p>
  * SOPORTE MULTI-VIAJE: Si un vehículo tiene {@code maxViajes > 1}, se crean
  * copias virtuales del vehículo (una por viaje). Cada copia comparte la misma
- * capacidad y depósitos. El solver encadena los viajes: cada uno sale recién cuando
- * volvió el anterior y pasó la estadía en el depósito ({@link Deposito#estadiaMin()}).
+ * capacidad. Los viajes intermedios vuelven al depósito de salida a cargar y solo el último
+ * termina en el depósito de llegada. El solver encadena los viajes: cada uno sale recién cuando
+ * volvió el anterior y pasó la estadía en el depósito de salida ({@link Deposito#estadiaMin()}).
  * <p>
  * HORARIO DEL DEPÓSITO: un viaje que sale del depósito no sale antes de que abra ni
  * después de que cierre, y todo regreso debe llegar antes de que cierre el depósito de llegada.
@@ -177,15 +178,34 @@ public final class ModeloBuilder {
                     cierre(depositoLlegada));
 
             int maxViajes = Math.max(1, veh.maxViajes());
-            // Estadía en depósito (en segundos) para carga/descarga entre viajes.
-            long estadiaSeg = maxViajes > 1
-                    ? Math.max(depositoSalida.estadiaMin(), depositoLlegada.estadiaMin()) * 60L
-                    : 0L;
+            // Estadía en depósito (en segundos) para cargar entre viajes. La carga se hace en el
+            // depósito de salida, que es donde terminan los viajes intermedios.
+            long estadiaSeg = maxViajes > 1 ? depositoSalida.estadiaMin() * 60L : 0L;
+
+            // Viajes intermedios: vuelven al depósito de salida a cargar. Solo el último termina en
+            // el depósito de llegada. Antes todos terminaban en el de llegada y el viaje siguiente
+            // arrancaba en el de salida sin contar el traslado entre ambos.
+            int salidaIdx = nodoDeposito.get(depositoSalida.id());
+            boolean llegadaDistinta = !depositoLlegada.id().equals(depositoSalida.id());
+            Vehiculo intermedio = llegadaDistinta
+                    ? new Vehiculo(veh.id(), veh.nombre(), veh.capacidad(), veh.horaSalida(), veh.horaFin(),
+                            veh.depositoSalidaId(), depositoSalida.id(), veh.maxViajes())
+                    : veh;
+            long limiteIntermedio = minimoLimite(
+                    veh.horaFin() == null ? ModeloRuteo.SIN_LIMITE : veh.horaFin().toSecondOfDay(),
+                    cierre(depositoSalida));
             for (int viaje = 0; viaje < maxViajes; viaje++) {
+                boolean ultimo = viaje == maxViajes - 1;
+                // Solo el primer viaje puede partir de la posición del chofer; los siguientes salen
+                // del depósito, después de cargar.
+                boolean primero = viaje == 0;
+                int inicio = primero ? inicioIdx : salidaIdx;
+                long salidaMaxViaje = primero ? salidaMax : cierre(depositoSalida);
                 // El viaje k no sale antes de salidaBase + k * estadía (cota inferior); el solver
                 // además lo encadena con el regreso real del viaje anterior.
-                resultado.add(new VehiculoVirtual(veh, inicioIdx, finIdx, salidaBase + viaje * estadiaSeg,
-                        salidaMax, limite, veh.capacidad(), viaje, maxViajes, estadiaSeg));
+                resultado.add(new VehiculoVirtual(ultimo ? veh : intermedio, inicio, ultimo ? finIdx : salidaIdx,
+                        salidaBase + viaje * estadiaSeg, salidaMaxViaje, ultimo ? limite : limiteIntermedio,
+                        veh.capacidad(), viaje, maxViajes, estadiaSeg));
             }
         }
         return resultado;
