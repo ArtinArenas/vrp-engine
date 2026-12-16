@@ -379,4 +379,30 @@ class ReoptimizadorTest {
         // El viaje 1 del plan vuelve 9:30 (Planes.ruta); con 15' de estadía, el 2 sale 9:45.
         assertEquals(Planes.aLas(9, 45), nuevo.rutas().get(1).salida());
     }
+
+    @Test
+    void elViajeEnCursoConservaLaSalidaYLaDuracionCubreLaJornadaCompleta() {
+        // Sale 8:00; a las 16:30 se devuelve E1 y se recalcula el resto desde ahora.
+        CambiosJornada cambios = new CambiosJornada(Planes.aLas(16, 30), List.of(), List.of(),
+                List.of("E1"), List.of());
+
+        RutaVehiculo ruta = plan(reoptimizador().reoptimizar(planDosEntregas(), cambios)).rutas().get(0);
+
+        assertEquals(Planes.aLas(8, 0), ruta.salida());
+        assertTrue(ruta.regreso().isAfter(Planes.aLas(16, 30)));
+        assertEquals(java.time.Duration.between(ruta.salida(), ruta.regreso()).getSeconds(),
+                ruta.duracionTotalSeg(), "la duracion debe coincidir con salida y regreso");
+    }
+
+    @Test
+    void elViajeEnCursoSumaLaDistanciaYaRecorrida() {
+        PlanDeRuteo nuevo = plan(reoptimizador().reoptimizar(planDosViajes(), prioridadDeE2(List.of())));
+
+        RutaVehiculo enCurso = nuevo.rutas().get(0);
+        double entregada = enCurso.paradas().get(0).distanciaDesdeAnteriorM();
+        double restante = enCurso.paradas().get(1).distanciaDesdeAnteriorM() + enCurso.distanciaRegresoM();
+        assertEquals(entregada + restante, enCurso.distanciaTotalM(), 0.001);
+        assertEquals(java.time.Duration.between(enCurso.salida(), enCurso.regreso()).getSeconds(),
+                enCurso.duracionTotalSeg());
+    }
 }
