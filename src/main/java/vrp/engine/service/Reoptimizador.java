@@ -414,9 +414,22 @@ public final class Reoptimizador {
                     seguiaEnCamino ? EstadoParada.EN_CAMINO : EstadoParada.PENDIENTE));
         }
 
+        if (!enCurso) {
+            return new RutaVehiculo(vieja.vehiculo(), vieja.origen(), posicion, nueva.destino(),
+                    nueva.salida(), nueva.regreso(), paradas, nueva.distanciaRegresoM(), nueva.duracionRegresoSeg(),
+                    nueva.polilineaRegreso(), nueva.polilinea(), nueva.distanciaTotalM(), nueva.duracionTotalSeg());
+        }
+        // El viaje en curso conserva su salida: los totales deben cubrir la jornada completa y no
+        // solo el tramo recalculado desde "ahora", o la duracion no coincide con salida y regreso.
+        double recorrido = 0;
+        for (Parada p : paradas) {
+            if (p.estado() == EstadoParada.ENTREGADO || p.estado() == EstadoParada.CANCELADO) {
+                recorrido += p.distanciaDesdeAnteriorM();
+            }
+        }
+        long duracion = Math.max(0, Duration.between(vieja.salida(), nueva.regreso()).getSeconds());
         return new RutaVehiculo(vieja.vehiculo(), vieja.origen(), posicion, nueva.destino(),
-                enCurso ? vieja.salida() : nueva.salida(),
-                nueva.regreso(), paradas, nueva.distanciaRegresoM(), nueva.duracionRegresoSeg(),
-                nueva.polilineaRegreso(), nueva.polilinea(), nueva.distanciaTotalM(), nueva.duracionTotalSeg());
+                vieja.salida(), nueva.regreso(), paradas, nueva.distanciaRegresoM(), nueva.duracionRegresoSeg(),
+                nueva.polilineaRegreso(), nueva.polilinea(), recorrido + nueva.distanciaTotalM(), duracion);
     }
 }
