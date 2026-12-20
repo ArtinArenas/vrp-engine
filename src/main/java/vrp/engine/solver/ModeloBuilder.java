@@ -10,6 +10,7 @@ import vrp.engine.model.Deposito;
 import vrp.engine.model.Entrega;
 import vrp.engine.model.ProblemaVRP;
 import vrp.engine.model.Vehiculo;
+import vrp.engine.util.Tiempos;
 
 /**
  * Construye el modelo numérico para OR-Tools a partir del problema VRP.
@@ -102,13 +103,26 @@ public final class ModeloBuilder {
         long[] desde = new long[n];
         long[] hasta = new long[n];
         long[] penalizacion = new long[n];
+        long primeraSalida = primeraSalidaJornada(problema);
         for (int k = 0; k < problema.entregas().size(); k++) {
             Entrega e = problema.entregas().get(k);
             int i = primerNodoEntrega + k;
             demanda[i] = e.demanda();
             servicio[i] = e.servicioMin() * 60L;
-            desde[i] = e.ventana() == null ? 0 : e.ventana().desde().toSecondOfDay();
-            hasta[i] = e.ventana() == null ? ModeloRuteo.HORIZONTE_SEG : e.ventana().hasta().toSecondOfDay();
+            if (e.ventana() == null) {
+                desde[i] = 0;
+                hasta[i] = ModeloRuteo.HORIZONTE_SEG;
+            } else {
+                // Una ventana que cruza la medianoche (22:00 a 02:00) termina al dia siguiente.
+                desde[i] = e.ventana().desde().toSecondOfDay();
+                hasta[i] = Tiempos.segundosHasta(e.ventana().desde(), e.ventana().hasta());
+                // Una ventana que termina antes de que salga cualquier vehiculo no se puede cumplir
+                // ese dia: en un plan nocturno (salida 20:00) "01:00 a 03:00" es la madrugada siguiente.
+                if (hasta[i] < Tiempos.DIA_SEG && hasta[i] <= primeraSalida) {
+                    desde[i] += Tiempos.DIA_SEG;
+                    hasta[i] += Tiempos.DIA_SEG;
+                }
+            }
             penalizacion[i] = parametros.penalizacionBase() * e.prioridad();
         }
 
@@ -169,13 +183,12 @@ public final class ModeloBuilder {
             // Salida más temprana: jornada, hora actual y, si sale del depósito, su apertura.
             long salidaBase = veh.horaSalida().toSecondOfDay();
             if (ahoraSeg != null) salidaBase = Math.max(salidaBase, ahoraSeg);
-            if (saleDelDeposito) salidaBase = Math.max(salidaBase, apertura(depositoSalida));
+            if (saleDelDeposito) salidaBase = Math.max(salidaBase, apertura(depositoSalida, veh));
             // Salida más tardía: el cierre del depósito, solo si sale de él.
-            long salidaMax = saleDelDeposito ? cierre(depositoSalida) : ModeloRuteo.SIN_LIMITE;
+            long salidaMax = saleDelDeposito ? cierre(depositoSalida, veh) : ModeloRuteo.SIN_LIMITE;
             // Regreso más tardío: el menor entre el fin de jornada y el cierre del depósito de llegada.
             long limite = minimoLimite(
-                    veh.horaFin() == null ? ModeloRuteo.SIN_LIMITE : veh.horaFin().toSecondOfDay(),
-                    cierre(depositoLlegada));
+                    finJornada(veh), cierre(depositoLlegada, veh));
 
             int maxViajes = Math.max(1, veh.maxViajes());
             // Estadía en depósito (en segundos) para cargar entre viajes. La carga se hace en el
@@ -192,15 +205,14 @@ public final class ModeloBuilder {
                             veh.depositoSalidaId(), depositoSalida.id(), veh.maxViajes())
                     : veh;
             long limiteIntermedio = minimoLimite(
-                    veh.horaFin() == null ? ModeloRuteo.SIN_LIMITE : veh.horaFin().toSecondOfDay(),
-                    cierre(depositoSalida));
+                    finJornada(veh), cierre(depositoSalida, veh));
             for (int viaje = 0; viaje < maxViajes; viaje++) {
                 boolean ultimo = viaje == maxViajes - 1;
                 // Solo el primer viaje puede partir de la posición del chofer; los siguientes salen
                 // del depósito, después de cargar.
                 boolean primero = viaje == 0;
                 int inicio = primero ? inicioIdx : salidaIdx;
-                long salidaMaxViaje = primero ? salidaMax : cierre(depositoSalida);
+                long salidaMaxViaje = primero ? salidaMax : cierre(depositoSalida, veh);
                 // El viaje k no sale antes de salidaBase + k * estadía (cota inferior); el solver
                 // además lo encadena con el regreso real del viaje anterior.
                 resultado.add(new VehiculoVirtual(ultimo ? veh : intermedio, inicio, ultimo ? finIdx : salidaIdx,
@@ -211,19 +223,52 @@ public final class ModeloBuilder {
         return resultado;
     }
 
-    /** Apertura del depósito en segundos desde las 00:00. */
-    private static long apertura(Deposito d) {
+    /**
+     * Apertura del depósito en segundos desde las 00:00. Un depósito nocturno (18:00 a 08:00) ya está
+     * abierto desde la noche anterior para un vehículo que sale antes de su cierre de la mañana.
+     */
+    private static long apertura(Deposito d, Vehiculo veh) {
+        if (abiertoDesdeLaNocheAnterior(d, veh)) return 0L;
         return d.ventanaDesde().toSecondOfDay();
+    }
+
+    /** Depósito que cruza la medianoche y un vehículo que sale antes de que cierre a la mañana. */
+    private static boolean abiertoDesdeLaNocheAnterior(Deposito d, Vehiculo veh) {
+        return Tiempos.cruzaMedianoche(d.ventanaDesde(), d.ventanaHasta())
+                && veh.horaSalida() != null && veh.horaSalida().isBefore(d.ventanaHasta());
     }
 
     /** Desde esta hora, el cierre se toma como "sin cierre" (23:59, 23:59:59 y LocalTime.MAX). */
     private static final LocalTime CIERRE_SIN_LIMITE = LocalTime.of(23, 59);
 
-    /** Cierre del depósito en segundos desde las 00:00, o SIN_LIMITE si no tiene horario de cierre. */
-    private static long cierre(Deposito d) {
+    /**
+     * Cierre del depósito en segundos desde las 00:00, o SIN_LIMITE si no tiene horario de cierre.
+     * Si cierra antes de abrir (18:00 a 02:00), cierra al día siguiente.
+     */
+    private static long cierre(Deposito d, Vehiculo veh) {
+        // Abre y cierra a la misma hora: abierto todo el día.
+        if (d.ventanaDesde().equals(d.ventanaHasta())) return ModeloRuteo.SIN_LIMITE;
+        if (abiertoDesdeLaNocheAnterior(d, veh)) return d.ventanaHasta().toSecondOfDay();
+        if (Tiempos.cruzaMedianoche(d.ventanaDesde(), d.ventanaHasta())) {
+            return Tiempos.segundosHasta(d.ventanaDesde(), d.ventanaHasta());
+        }
         return d.ventanaHasta().isBefore(CIERRE_SIN_LIMITE)
                 ? d.ventanaHasta().toSecondOfDay()
                 : ModeloRuteo.SIN_LIMITE;
+    }
+
+    /** Fin de jornada en segundos desde las 00:00; si termina antes de la salida, es del día siguiente. */
+    private static long finJornada(Vehiculo veh) {
+        if (veh.horaFin() == null) return ModeloRuteo.SIN_LIMITE;
+        return Tiempos.segundosHasta(veh.horaSalida(), veh.horaFin());
+    }
+
+    /** Salida de jornada más temprana entre todos los vehículos (segundos desde las 00:00). */
+    private static long primeraSalidaJornada(ProblemaVRP problema) {
+        return problema.vehiculos().stream()
+                .filter(v -> v.horaSalida() != null)
+                .mapToLong(v -> v.horaSalida().toSecondOfDay())
+                .min().orElse(0L);
     }
 
     /** El menor de dos límites, ignorando los que valen SIN_LIMITE. */

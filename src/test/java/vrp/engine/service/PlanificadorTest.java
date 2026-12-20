@@ -20,6 +20,7 @@ import vrp.engine.model.Deposito;
 import vrp.engine.model.Entrega;
 import vrp.engine.model.ProblemaVRP;
 import vrp.engine.model.Vehiculo;
+import vrp.engine.model.VentanaHoraria;
 import vrp.engine.plan.EstadoPlan;
 import vrp.engine.plan.Omision;
 import vrp.engine.plan.Parada;
@@ -510,13 +511,41 @@ class PlanificadorTest {
     }
 
     @Test
-    void unDepositoQueAbreDespuesDeCerrarEsInvalido() {
-        ProblemaVRP problema = Problemas.problema(depositoConHorario(LocalTime.of(18, 0), LocalTime.of(8, 0), 0),
-                List.of(E1), V1);
+    void unPlanNocturnoCruzaLaMedianoche() {
+        // Depósito 18:00 a 02:00, camión 23:30 a 03:00. E1 acepta 23:00 a 01:00 (cruza la medianoche) y
+        // E2 01:00 a 03:00 (termina antes de que salga el camión: es la madrugada siguiente).
+        Deposito deposito = depositoConHorario(LocalTime.of(18, 0), LocalTime.of(2, 0), 0);
+        Vehiculo camion = Problemas.vehiculo("V1", 10, LocalTime.of(23, 30), LocalTime.of(3, 0), 1);
+        Entrega e1 = Problemas.entrega("E1", -34.61, -58.51, 1, Problemas.ventana(23, 1));
+        Entrega e2 = Problemas.entrega("E2", -34.62, -58.52, 1, Problemas.ventana(1, 3));
+        ProblemaVRP problema = Problemas.problema(deposito, List.of(e1, e2), camion);
 
-        ResultadoFase2 resultado = porDefecto().planificar(problema, Map.of(), null, 1);
+        PlanDeRuteo plan = ((PlanGenerado) uniformeConOrTools().planificar(problema, Map.of(), null, 1)).plan();
 
-        ProblemaInvalido invalido = assertInstanceOf(ProblemaInvalido.class, resultado);
-        assertTrue(invalido.errores().stream().anyMatch(e -> e.mensaje().contains("apertura posterior al cierre")));
+        assertEquals(EstadoPlan.VALIDO, plan.estado(), plan.omisiones().toString());
+        var ruta = plan.rutas().get(0);
+        assertEquals(LocalDateTime.of(2026, 10, 26, 23, 30), ruta.salida());
+        var etas = ruta.paradas().stream().collect(java.util.stream.Collectors.toMap(
+                p -> p.entrega().id(), p -> p.eta()));
+        // E1: 23:30 + 10' = 23:40 del mismo día. E2 espera la apertura de su ventana: 01:00 del día siguiente.
+        assertEquals(LocalDateTime.of(2026, 10, 26, 23, 40), etas.get("E1"));
+        assertEquals(LocalDateTime.of(2026, 10, 27, 1, 0), etas.get("E2"));
+        assertTrue(!ruta.regreso().isAfter(LocalDateTime.of(2026, 10, 27, 2, 0)), "vuelve antes del cierre");
+    }
+
+    @Test
+    void laJornadaNocturnaLimitaElRegresoAlDiaSiguiente() {
+        // Camión 23:00 a 00:15: una sola entrega entra (23:00 + 10' + 5' + 10' = 23:25), la de la
+        // ventana 00:30 a 01:00 queda afuera porque volvería después del fin de jornada.
+        Vehiculo camion = Problemas.vehiculo("V1", 10, LocalTime.of(23, 0), LocalTime.of(0, 15), 1);
+        Entrega tarde = Problemas.entrega("E2", -34.62, -58.52, 1,
+                new VentanaHoraria(LocalTime.of(0, 30), LocalTime.of(1, 0)));
+        ProblemaVRP problema = Problemas.problema(Problemas.deposito("D1", -34.60, -58.50),
+                List.of(E1, tarde), camion);
+
+        PlanDeRuteo plan = ((PlanGenerado) uniformeConOrTools().planificar(problema, Map.of(), null, 1)).plan();
+
+        assertEquals(List.of("E2"), plan.omisiones().stream().map(o -> o.entregaId()).toList());
+        assertEquals(LocalDateTime.of(2026, 10, 26, 23, 10), plan.rutas().get(0).paradas().get(0).eta());
     }
 }

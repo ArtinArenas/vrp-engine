@@ -162,6 +162,39 @@ class ModeloBuilderTest {
     }
 
     @Test
+    void losHorariosQueCruzanLaMedianocheTerminanAlDiaSiguiente() {
+        Vehiculo v = Problemas.vehiculo("V1", 10, LocalTime.of(20, 0), LocalTime.of(4, 0), 1);
+        Entrega cruza = Problemas.entrega("E1", -34.61, -58.51, 1, Problemas.ventana(22, 2));
+        Entrega madrugada = Problemas.entrega("E2", -34.62, -58.52, 1, Problemas.ventana(1, 3));
+        Entrega deNoche = Problemas.entrega("E3", -34.63, -58.53, 1, Problemas.ventana(21, 23));
+        ModeloRuteo m = construir(Problemas.problema(
+                depositoConHorario(LocalTime.of(18, 0), LocalTime.of(5, 0)), List.of(cruza, madrugada, deNoche), v),
+                Map.of(), null);
+
+        int e = m.primerNodoEntrega();
+        assertEquals(22 * 3600, m.desdeSeg()[e]);
+        assertEquals(26 * 3600, m.hastaSeg()[e]);
+        assertEquals(25 * 3600, m.desdeSeg()[e + 1], "termina antes de la salida: es la madrugada siguiente");
+        assertEquals(27 * 3600, m.hastaSeg()[e + 1]);
+        assertEquals(21 * 3600, m.desdeSeg()[e + 2]);
+        assertEquals(23 * 3600, m.hastaSeg()[e + 2]);
+        assertEquals(20 * 3600, m.salidaSeg()[0]);
+        assertEquals(28 * 3600, m.limiteSeg()[0], "fin de jornada 04:00 del día siguiente");
+        assertEquals(29 * 3600, m.salidaMaxSeg()[0], "el depósito cierra 05:00 del día siguiente");
+    }
+
+    @Test
+    void unDepositoNocturnoYaEstaAbiertoALaMadrugada() {
+        Vehiculo v = Problemas.vehiculo("V1", 10, LocalTime.of(3, 0), LocalTime.of(12, 0), 1);
+        ModeloRuteo m = construir(Problemas.problema(
+                depositoConHorario(LocalTime.of(18, 0), LocalTime.of(5, 0)), List.of(E1), v), Map.of(), null);
+
+        assertEquals(3 * 3600, m.salidaSeg()[0], "sale a su hora: el depósito abrió la noche anterior");
+        assertEquals(5 * 3600, m.salidaMaxSeg()[0]);
+        assertEquals(5 * 3600, m.limiteSeg()[0]);
+    }
+
+    @Test
     void unCierreDe2359NoLimita() {
         Vehiculo v = new Vehiculo("V1", null, 10, LocalTime.of(8, 0), null, null, null, 1);
         for (LocalTime cierre : List.of(LocalTime.of(23, 59), LocalTime.of(23, 59, 59), LocalTime.MAX)) {

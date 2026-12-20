@@ -20,4 +20,22 @@ public final class Tiempos {
     public static long segundosDelDia(LocalTime hora) {
         return hora.toSecondOfDay();
     }
+
+    /** Segundos de un dia completo. */
+    public static final long DIA_SEG = 86_400L;
+
+    /**
+     * Fin de un rango horario en segundos desde las 00:00 del dia del rango: si {@code hasta} es
+     * anterior a {@code desde}, el rango cruza la medianoche y termina al dia siguiente
+     * (22:00 a 02:00 termina a las 26:00).
+     */
+    public static long segundosHasta(LocalTime desde, LocalTime hasta) {
+        long fin = hasta.toSecondOfDay();
+        return hasta.isBefore(desde) ? fin + DIA_SEG : fin;
+    }
+
+    /** True si el rango termina al dia siguiente ({@code hasta} anterior a {@code desde}). */
+    public static boolean cruzaMedianoche(LocalTime desde, LocalTime hasta) {
+        return desde != null && hasta != null && hasta.isBefore(desde);
+    }
 }

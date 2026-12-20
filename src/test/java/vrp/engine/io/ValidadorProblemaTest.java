@@ -80,11 +80,19 @@ class ValidadorProblemaTest {
     }
 
     @Test
-    void laVentanaInvertidaEsUnError() {
+    void laVentanaQueCruzaLaMedianocheEsValida() {
         Entrega e = new Entrega("E1", null, Problemas.c(-34.61, -58.51), 1, 0,
-                new VentanaHoraria(LocalTime.of(12, 0), LocalTime.of(9, 0)), 1);
+                new VentanaHoraria(LocalTime.of(22, 0), LocalTime.of(2, 0)), 1);
+        org.junit.jupiter.api.Assertions.assertTrue(
+                validar(Problemas.problema(D1, List.of(e), Problemas.vehiculo("V1", 10))).isEmpty());
+    }
+
+    @Test
+    void laVentanaSinDuracionEsUnError() {
+        Entrega e = new Entrega("E1", null, Problemas.c(-34.61, -58.51), 1, 0,
+                new VentanaHoraria(LocalTime.of(9, 0), LocalTime.of(9, 0)), 1);
         contiene(validar(Problemas.problema(D1, List.of(e), Problemas.vehiculo("V1", 10))),
-                "desde posterior a hasta");
+                "empieza y termina a la misma hora");
     }
 
     @Test
@@ -121,9 +129,15 @@ class ValidadorProblemaTest {
     }
 
     @Test
-    void laHoraDeFinDebeSerPosteriorALaDeSalida() {
+    void laHoraDeFinNoPuedeSerIgualALaDeSalida() {
         Vehiculo v = new Vehiculo("V1", null, 10, LocalTime.of(8, 0), LocalTime.of(8, 0), null, null, 1);
-        contiene(validar(Problemas.problema(D1, List.of(E1), v)), "hora de fin debe ser posterior");
+        contiene(validar(Problemas.problema(D1, List.of(E1), v)), "no puede ser igual a la de salida");
+    }
+
+    @Test
+    void laJornadaQueTerminaAlDiaSiguienteEsValida() {
+        Vehiculo v = new Vehiculo("V1", null, 10, LocalTime.of(20, 0), LocalTime.of(4, 0), null, null, 1);
+        org.junit.jupiter.api.Assertions.assertTrue(validar(Problemas.problema(D1, List.of(E1), v)).isEmpty());
     }
 
     @Test

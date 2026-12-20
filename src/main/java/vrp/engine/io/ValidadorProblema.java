@@ -37,9 +37,7 @@ public final class ValidadorProblema {
             if (d.coordenada() == null) {
                 errores.add(new ErrorLectura(d.id(), "El deposito debe tener coordenadas (latitud y longitud)"));
             }
-            if (d.ventanaDesde().isAfter(d.ventanaHasta())) {
-                errores.add(new ErrorLectura(d.id(), "El horario del deposito tiene apertura posterior al cierre"));
-            }
+            // Cierre anterior a la apertura es valido: el deposito cierra al dia siguiente.
         }
 
         for (Entrega e : p.entregas()) {
@@ -59,8 +57,9 @@ public final class ValidadorProblema {
             if (e.ventana() != null) {
                 if (e.ventana().desde() == null || e.ventana().hasta() == null) {
                     errores.add(new ErrorLectura(e.id(), "La ventana horaria requiere desde y hasta"));
-                } else if (e.ventana().desde().isAfter(e.ventana().hasta())) {
-                    errores.add(new ErrorLectura(e.id(), "La ventana horaria tiene desde posterior a hasta"));
+                } else if (e.ventana().desde().equals(e.ventana().hasta())) {
+                    // hasta anterior a desde es valido: la ventana termina al dia siguiente.
+                    errores.add(new ErrorLectura(e.id(), "La ventana horaria empieza y termina a la misma hora"));
                 }
             }
         }
@@ -74,8 +73,9 @@ public final class ValidadorProblema {
             if (!idsVehiculos.add(v.id())) errores.add(new ErrorLectura(v.id(), "Id de vehiculo duplicado"));
             if (v.capacidad() < 0) errores.add(new ErrorLectura(v.id(), "La capacidad no puede ser negativa"));
             if (v.horaSalida() == null) errores.add(new ErrorLectura(v.id(), "Falta la hora de salida"));
-            if (v.horaSalida() != null && v.horaFin() != null && !v.horaFin().isAfter(v.horaSalida())) {
-                errores.add(new ErrorLectura(v.id(), "La hora de fin debe ser posterior a la de salida"));
+            if (v.horaSalida() != null && v.horaFin() != null && v.horaFin().equals(v.horaSalida())) {
+                // Fin anterior a la salida es valido: la jornada termina al dia siguiente.
+                errores.add(new ErrorLectura(v.id(), "La hora de fin no puede ser igual a la de salida"));
             }
             if (v.depositoSalidaId() == null && p.depositos().size() > 1) {
                 errores.add(new ErrorLectura(v.id(), "Falta el deposito de salida (hay mas de un deposito)"));
