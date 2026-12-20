@@ -127,4 +127,28 @@ class ModelosTest {
         assertTrue(contexto.depositos().isEmpty());
         assertTrue(contexto.vehiculos().isEmpty());
     }
+
+    @Test
+    void lasEtiquetasSeNormalizanYNuloEsNinguna() {
+        Entrega e = new Entrega("E1", "E1", Problemas.c(-34.6, -58.5), 1, 5, null, 1,
+                new java.util.HashSet<>(java.util.Arrays.asList(" congelado ", "", null, "CONGELADO", "frio")));
+        assertEquals(java.util.List.of("CONGELADO", "FRIO"), java.util.List.copyOf(e.requisitos()));
+        assertTrue(new Entrega("E2", "E2", Problemas.c(-34.6, -58.5), 1, 5, null, 1, null).requisitos().isEmpty());
+        assertTrue(Problemas.entrega("E3", -34.6, -58.5).requisitos().isEmpty());
+        assertTrue(Problemas.vehiculo("V1", 10).habilitaciones().isEmpty());
+        assertEquals(java.util.Set.of("FRIO", "SECO"), vrp.engine.model.Etiquetas.desdeTexto("frio; seco | frio,"));
+    }
+
+    @Test
+    void unVehiculoLlevaLaEntregaSiCumpleTodosSusRequisitos() {
+        Entrega congelada = new Entrega("E1", "E1", Problemas.c(-34.6, -58.5), 1, 5, null, 1,
+                java.util.Set.of("CONGELADO"));
+        Vehiculo frio = new Vehiculo("V1", "V1", 10, java.time.LocalTime.of(8, 0), java.time.LocalTime.of(18, 0),
+                null, null, 1, java.util.Set.of("congelado", "refrigerado"));
+        assertTrue(frio.puedeLlevar(congelada));
+        assertTrue(frio.puedeLlevar(Problemas.entrega("E2", -34.6, -58.5)));
+        assertFalse(Problemas.vehiculo("V2", 10).puedeLlevar(congelada));
+        assertEquals(frio.habilitaciones(), frio.con("D2", 3).habilitaciones());
+        assertEquals(congelada.requisitos(), congelada.conCoordenada(Problemas.c(-34.7, -58.6)).requisitos());
+    }
 }

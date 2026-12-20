@@ -201,8 +201,7 @@ public final class ModeloBuilder {
             int salidaIdx = nodoDeposito.get(depositoSalida.id());
             boolean llegadaDistinta = !depositoLlegada.id().equals(depositoSalida.id());
             Vehiculo intermedio = llegadaDistinta
-                    ? new Vehiculo(veh.id(), veh.nombre(), veh.capacidad(), veh.horaSalida(), veh.horaFin(),
-                            veh.depositoSalidaId(), depositoSalida.id(), veh.maxViajes())
+                    ? veh.con(depositoSalida.id(), veh.maxViajes())
                     : veh;
             long limiteIntermedio = minimoLimite(
                     finJornada(veh), cierre(depositoSalida, veh));

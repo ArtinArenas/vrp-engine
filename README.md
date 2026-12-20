@@ -20,6 +20,10 @@ API que lo usa (por ejemplo, el backend de `Solucion_VRP`).
     como "sin cierre";
   - varios viajes por vehículo (`maxViajes`): cada viaje sale recién cuando volvió el anterior
     y pasó la estadía en el depósito;
+  - compatibilidad vehículo / entrega (opcional): cada entrega puede pedir `requisitos`
+    (ej. `CONGELADO`) y solo va en un vehículo cuyas `habilitaciones` los incluyan a todos.
+    Sin requisitos, una entrega va en cualquier vehículo, como antes. Si ningún vehículo sirve,
+    se omite con motivo `SIN_VEHICULO_COMPATIBLE`;
   - omisión penalizada de entregas según su prioridad;
   - balanceo opcional entre rutas;
   - objetivo por distancia o por tiempo.

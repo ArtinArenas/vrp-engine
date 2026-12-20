@@ -3,7 +3,6 @@ package vrp.engine.service;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import vrp.engine.model.Coordenada;
 import vrp.engine.model.Deposito;
@@ -168,7 +167,15 @@ final class ConstructorPlan {
             return new Omision(e.id(), MotivoOmision.SIN_SOLUCION, "El solver no encontro una solucion factible");
         }
 
-        long capacidadMaxima = Arrays.stream(m.capacidad()).max().orElse(0);
+        // Solo cuentan los vehículos que cumplen los requisitos de la entrega.
+        long capacidadMaxima = -1;
+        for (int v = 0; v < m.vehiculos().size(); v++) {
+            if (m.puedeLlevar(v, nodo)) capacidadMaxima = Math.max(capacidadMaxima, m.capacidad()[v]);
+        }
+        if (capacidadMaxima < 0) {
+            return new Omision(e.id(), MotivoOmision.SIN_VEHICULO_COMPATIBLE,
+                    "Ningun vehiculo tiene las habilitaciones requeridas: " + String.join(", ", e.requisitos()));
+        }
         if (e.demanda() > capacidadMaxima) {
             return new Omision(e.id(), MotivoOmision.CAPACIDAD_INDIVIDUAL,
                     "La demanda (" + e.demanda() + ") supera la capacidad del vehiculo mayor (" + capacidadMaxima + ")");
@@ -177,7 +184,7 @@ final class ConstructorPlan {
         // Prueba si algún vehículo podría llegar a tiempo y volver dentro de su jornada.
         boolean alcanzable = false;
         for (int v = 0; v < m.vehiculos().size() && !alcanzable; v++) {
-            if (e.demanda() > m.capacidad()[v]) continue;
+            if (!m.puedeLlevar(v, nodo) || e.demanda() > m.capacidad()[v]) continue;
             long llegada = m.salidaSeg()[v] + mat.tiemposSeg()[m.inicios()[v]][nodo];
             long inicio = Math.max(llegada, m.desdeSeg()[nodo]);
             if (inicio > m.hastaSeg()[nodo]) continue;

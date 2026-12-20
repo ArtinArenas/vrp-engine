@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Map;
 import vrp.engine.model.Coordenada;
 import vrp.engine.model.Entrega;
+import vrp.engine.model.Etiquetas;
 import vrp.engine.model.VentanaHoraria;
 import vrp.engine.resultado.ErrorLectura;
 import vrp.engine.util.Tiempos;
@@ -63,7 +64,8 @@ final class FilaEntrega {
             Entrega e = new Entrega(id, valor(f, "nombre", "cliente"), coordenada,
                     entero(valor(f, "demanda", "carga", "peso")),
                     entero(valor(f, "serviciomin", "servicio", "tiempodeservicio")),
-                    ventana, entero(valor(f, "prioridad")));
+                    ventana, entero(valor(f, "prioridad")),
+                    Etiquetas.desdeTexto(valor(f, "requisitos", "condiciones", "condicion")));
             return new Resultado(e, null);
         } catch (RuntimeException ex) {
             return new Resultado(null, new ErrorLectura(referencia, "Fila invalida: " + ex.getMessage()));

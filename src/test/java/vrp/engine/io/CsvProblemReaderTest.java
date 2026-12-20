@@ -190,4 +190,18 @@ class CsvProblemReaderTest {
         assertTrue(new CsvProblemReader().soporta(Path.of("a.CSV")));
         assertFalse(new CsvProblemReader().soporta(Path.of("a.json")));
     }
+
+    @Test
+    void leeLosRequisitosDeLaEntregaSiHayColumna() throws IOException {
+        Path archivo = escribir("requisitos.csv", """
+                id;lat;lon;requisitos
+                E1;-34.6;-58.5;congelado, hidrogrua
+                E2;-34.7;-58.6;
+                """);
+        ResultadoLectura lectura = new CsvProblemReader().leer(archivo, contexto());
+        assertTrue(lectura.valido(), () -> "errores: " + lectura.errores());
+        assertEquals(java.util.Set.of("CONGELADO", "HIDROGRUA"), lectura.problema().entregas().get(0).requisitos());
+        assertTrue(lectura.problema().entregas().get(1).requisitos().isEmpty());
+    }
+
 }

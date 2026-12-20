@@ -141,4 +141,23 @@ class JsonSupportTest {
                 JsonSupport.mapper().writeValueAsString(original), Coordenada.class);
         assertEquals(original, copia);
     }
+
+    @Test
+    void requisitosYHabilitacionesVanYVuelvenYSonOpcionales() throws Exception {
+        var mapper = JsonSupport.mapper();
+        vrp.engine.model.Entrega e = new vrp.engine.model.Entrega("E1", "E1", Problemas.c(-34.6, -58.5), 1, 5,
+                null, 1, java.util.Set.of("CONGELADO"));
+        assertEquals(e, mapper.readValue(mapper.writeValueAsString(e), vrp.engine.model.Entrega.class));
+
+        vrp.engine.model.Entrega sinCampo = mapper.readValue(
+                "{\"id\":\"E2\",\"coordenada\":{\"lat\":-34.6,\"lon\":-58.5},\"demanda\":1}",
+                vrp.engine.model.Entrega.class);
+        assertTrue(sinCampo.requisitos().isEmpty());
+
+        vrp.engine.model.Vehiculo v = mapper.readValue(
+                "{\"id\":\"V1\",\"capacidad\":5,\"horaSalida\":\"08:00\",\"habilitaciones\":[\"frio\"]}",
+                vrp.engine.model.Vehiculo.class);
+        assertEquals(java.util.Set.of("FRIO"), v.habilitaciones());
+    }
+
 }

@@ -50,6 +50,11 @@ public record ModeloRuteo(
         return entregas.get(nodo - primerNodoEntrega);
     }
 
+    /** Verdadero si el vehículo virtual cumple los requisitos de la entrega del nodo. */
+    public boolean puedeLlevar(int vehiculoVirtual, int nodo) {
+        return vehiculos.get(vehiculoVirtual).puedeLlevar(entregaDeNodo(nodo));
+    }
+
     /** Tiempo de estadía en depósito (segundos) para un vehículo virtual.
      *  Devuelve 0 si no hay estadía configurada o el índice es inválido. */
     public long estadiaDepositoSeg(int vehiculoVirtual) {

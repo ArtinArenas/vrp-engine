@@ -194,6 +194,22 @@ public final class VrpEngine {
         return new Entrega(id, nombre, coordenada, demanda, servicioMin, ventana, prioridad);
     }
 
+    /** Crea una entrega que solo puede ir en vehículos con las habilitaciones indicadas. */
+    public static Entrega entrega(String id, String nombre, Coordenada coordenada,
+            int demanda, int servicioMin, vrp.engine.model.VentanaHoraria ventana, int prioridad,
+            java.util.Set<String> requisitos) {
+        return new Entrega(id, nombre, coordenada, demanda, servicioMin, ventana, prioridad, requisitos);
+    }
+
+    /** Crea un vehículo con habilitaciones (ej. REFRIGERADO, CONGELADO). */
+    public static Vehiculo vehiculo(String id, String nombre, int capacidad,
+            java.time.LocalTime horaSalida, java.time.LocalTime horaFin,
+            String depositoSalidaId, String depositoLlegadaId, int maxViajes,
+            java.util.Set<String> habilitaciones) {
+        return new Vehiculo(id, nombre, capacidad, horaSalida, horaFin,
+                depositoSalidaId, depositoLlegadaId, maxViajes, habilitaciones);
+    }
+
     /** Crea un vehículo con capacidad, horario y depósitos. */
     public static Vehiculo vehiculo(String id, String nombre, int capacidad,
             java.time.LocalTime horaSalida, java.time.LocalTime horaFin,

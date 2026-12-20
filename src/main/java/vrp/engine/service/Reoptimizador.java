@@ -265,9 +265,7 @@ public final class Reoptimizador {
                                            Map<String, ModificacionEntrega> modificaciones) {
         Vehiculo original = ruta.vehiculo();
         // A mitad de jornada solo queda un viaje por delante: se reoptimiza como un solo turno.
-        Vehiculo vehiculo = new Vehiculo(original.id(), original.nombre(), original.capacidad(),
-                original.horaSalida(), original.horaFin(),
-                original.depositoSalidaId(), original.depositoLlegadaId(), 1);
+        Vehiculo vehiculo = original.con(original.depositoLlegadaId(), 1);
         ProblemaVRP base = new ProblemaVRP(plan.fecha(), plan.depositos(), List.of(), List.of(vehiculo));
         Deposito salida = base.depositoSalida(vehiculo);
         Deposito llegada = base.depositoLlegada(vehiculo);
@@ -292,7 +290,8 @@ public final class Reoptimizador {
                 e.demanda(),
                 m.servicioMin() != null ? m.servicioMin() : e.servicioMin(),
                 m.quitarVentana() ? null : (m.ventana() != null ? m.ventana() : e.ventana()),
-                m.prioridad() != null ? m.prioridad() : e.prioridad());
+                m.prioridad() != null ? m.prioridad() : e.prioridad(),
+                e.requisitos());
     }
 
     /**

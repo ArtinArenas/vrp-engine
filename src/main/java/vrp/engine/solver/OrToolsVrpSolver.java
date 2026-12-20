@@ -25,6 +25,7 @@ import vrp.engine.routing.MatrizRuteo;
  * - Jornada laboral (horaSalida/horaFin)
  * - Omisión penalizada de clientes
  * - Balanceo opcional de rutas
+ * - Compatibilidad vehículo / entrega (requisitos como CONGELADO), solo si alguna entrega los tiene
  * - <b>Múltiples viajes por vehículo (maxViajes)</b>: virtualiza vehículos en copias/turnos
  *   y encadena cada turno con el regreso del anterior más la estadía en depósito.
  */
@@ -95,6 +96,7 @@ public final class OrToolsVrpSolver implements VrpSolver {
         for (int i = modelo.primerNodoEntrega(); i < n; i++) {
             routing.addDisjunction(new long[]{manager.nodeToIndex(i)}, modelo.penalizacion()[i]);
         }
+        restringirCompatibilidad(routing, manager, modelo);
 
         // Solución inicial por inserción paralela y mejora por búsqueda local guiada. Termina cuando
         // la mejor solución deja de mejorar o, como tope, al vencer el límite de tiempo.
@@ -213,6 +215,26 @@ public final class OrToolsVrpSolver implements VrpSolver {
                             cp.makeSum(regreso, cp.makeProd(usado, h)), limite + h));
                 }
             }
+        }
+    }
+
+    /**
+     * Cada entrega con requisitos solo puede ir en un vehículo que los cumpla. Las entregas sin
+     * requisitos no se tocan, así que un problema sin requisitos arma exactamente el mismo modelo
+     * que antes. El valor -1 (sin vehículo) nunca se quita: si ningún vehículo sirve, la
+     * entrega se omite pagando su penalización en lugar de dejar el problema sin solución.
+     */
+    private static void restringirCompatibilidad(RoutingModel routing, RoutingIndexManager manager,
+                                                 ModeloRuteo modelo) {
+        for (int i = modelo.primerNodoEntrega(); i < modelo.nodos(); i++) {
+            if (modelo.entregaDeNodo(i).requisitos().isEmpty()) continue;
+            List<Long> prohibidos = new ArrayList<>();
+            for (int v = 0; v < modelo.vehiculos().size(); v++) {
+                if (!modelo.puedeLlevar(v, i)) prohibidos.add((long) v);
+            }
+            if (prohibidos.isEmpty()) continue;
+            routing.vehicleVar(manager.nodeToIndex(i))
+                    .removeValues(prohibidos.stream().mapToLong(Long::longValue).toArray());
         }
     }
 
