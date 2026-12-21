@@ -32,6 +32,10 @@ API que lo usa (por ejemplo, el backend de `Solucion_VRP`).
     marcha a esa hora, la pausa corta un tramo o una espera, nunca una entrega, y corre los
     horarios siguientes. Cuenta dentro de la jornada. Con varios viajes cae en el que esté en
     marcha;
+  - costo por salida de cada vehículo (y de cada viaje), calculado según su tamaño (capacidad,
+    peso y volumen máximos respecto del mayor de la flota): equivale a entre 2,5 y 5 km, o entre
+    5 y 10 minutos si se optimiza por tiempo. Así el plan no saca un vehículo más para ahorrar
+    unos metros y, a igual recorrido, usa el vehículo más chico que alcanza. No requiere datos;
   - omisión penalizada de entregas según su prioridad;
   - balanceo opcional entre rutas;
   - objetivo por distancia o por tiempo.

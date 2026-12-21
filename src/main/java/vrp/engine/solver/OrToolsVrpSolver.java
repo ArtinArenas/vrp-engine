@@ -67,6 +67,7 @@ public final class OrToolsVrpSolver implements VrpSolver {
         final int costoCb = routing.registerTransitCallback((long desde, long hasta) ->
                 costo[manager.indexToNode(desde)][manager.indexToNode(hasta)]);
         routing.setArcCostEvaluatorOfAllVehicles(costoCb);
+        aplicarCostoPorSalida(routing, modelo, parametros);
 
         // Tiempo de tránsito: viaje más el servicio en el nodo de origen.
         final int tiempoCb = routing.registerTransitCallback((long desde, long hasta) -> {
@@ -145,6 +146,50 @@ public final class OrToolsVrpSolver implements VrpSolver {
             if (solucion.value(routing.nextVar(index)) == index) omitidos.add(i);
         }
         return new SolucionVrp(rutas, omitidos, false);
+    }
+
+    /** Costo de que salga el vehículo más grande de la flota: 5 km, o 10 minutos si se optimiza por tiempo. */
+    static final long COSTO_SALIDA_DISTANCIA_M = 5_000L;
+    static final long COSTO_SALIDA_TIEMPO_SEG = 600L;
+
+    /**
+     * Cada salida (cada viaje) de un vehículo tiene un costo fijo, de la mitad al total de
+     * {@link #COSTO_SALIDA_DISTANCIA_M} según su tamaño. Sin esto el solver solo mira los kilómetros:
+     * puede sacar un vehículo más para ahorrar unos metros, o usar el grande cuando alcanza el chico.
+     * Con esto prefiere menos salidas y, si da igual, el vehículo más chico que alcanza. No se carga
+     * ningún dato: el tamaño sale de la capacidad, el peso y el volumen máximos.
+     */
+    static void aplicarCostoPorSalida(RoutingModel routing, ModeloRuteo modelo, ParametrosSolver parametros) {
+        long base = parametros.objetivo() == Objetivo.TIEMPO ? COSTO_SALIDA_TIEMPO_SEG : COSTO_SALIDA_DISTANCIA_M;
+        for (int v = 0; v < modelo.vehiculos().size(); v++) {
+            routing.setFixedCostOfVehicle(costoPorSalida(modelo, v, base), v);
+        }
+    }
+
+    /** Costo fijo de una salida del vehículo virtual: de base/2 (el más chico posible) a base (el más grande). */
+    static long costoPorSalida(ModeloRuteo modelo, int vehiculo, long base) {
+        return Math.round(base * (0.5 + 0.5 * tamanoRelativo(modelo, vehiculo)));
+    }
+
+    /**
+     * Tamaño del vehículo respecto del mayor de la flota, entre 0 y 1: el mayor cociente entre su
+     * capacidad y la mayor de la flota, en unidades, peso y volumen (estas dos solo si tiene límite).
+     */
+    static double tamanoRelativo(ModeloRuteo modelo, int vehiculo) {
+        long maxUnidades = 0;
+        long maxPeso = 0;
+        long maxVolumen = 0;
+        for (int v = 0; v < modelo.vehiculos().size(); v++) {
+            maxUnidades = Math.max(maxUnidades, modelo.capacidad()[v]);
+            maxPeso = Math.max(maxPeso, modelo.pesoMaxG(v));
+            maxVolumen = Math.max(maxVolumen, modelo.volumenMaxCm3(v));
+        }
+        double tamano = maxUnidades > 0 ? (double) modelo.capacidad()[vehiculo] / maxUnidades : 1.0;
+        long peso = modelo.pesoMaxG(vehiculo);
+        if (peso != ModeloRuteo.SIN_LIMITE && maxPeso > 0) tamano = Math.max(tamano, (double) peso / maxPeso);
+        long volumen = modelo.volumenMaxCm3(vehiculo);
+        if (volumen != ModeloRuteo.SIN_LIMITE && maxVolumen > 0) tamano = Math.max(tamano, (double) volumen / maxVolumen);
+        return Math.min(1.0, tamano);
     }
 
     /**
