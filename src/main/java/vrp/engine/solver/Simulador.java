@@ -47,18 +47,39 @@ public final class Simulador {
     public static Resultado simular(ModeloRuteo modelo, MatrizRuteo matriz, int vehiculo, List<Integer> nodos,
                                     long salidaSeg) {
         int anterior = modelo.inicios()[vehiculo];
+        long[] pausa = modelo.pausaSeg(vehiculo);
         if (!nodos.isEmpty()) {
             int primero = nodos.getFirst();
-            salidaSeg = Math.max(salidaSeg, modelo.desdeSeg()[primero] - matriz.tiemposSeg()[anterior][primero]);
+            long justa = modelo.desdeSeg()[primero] - matriz.tiemposSeg()[anterior][primero];
+            // Con una pausa en el medio del primer tramo, demorar la salida haria llegar tarde.
+            boolean pausaEnPrimerTramo = pausa != null && pausa[0] >= salidaSeg && pausa[0] < justa + matriz.tiemposSeg()[anterior][primero];
+            if (!pausaEnPrimerTramo) salidaSeg = Math.max(salidaSeg, justa);
+        }
+        // Si sale durante la pausa (o justo cuando empieza), sale cuando termina. Si sale despues, ya paso.
+        boolean pausaPendiente = pausa != null && salidaSeg < pausa[1];
+        if (pausaPendiente && salidaSeg >= pausa[0]) {
+            salidaSeg = pausa[1];
+            pausaPendiente = false;
         }
         long t = salidaSeg;
         List<Paso> pasos = new ArrayList<>();
 
         for (int nodo : nodos) {
             long viaje = matriz.tiemposSeg()[anterior][nodo];
+            long llegada = t + viaje;
+            // La pausa empieza en el medio del tramo: el viaje se corta y sigue despues.
+            if (pausaPendiente && pausa[0] < llegada) {
+                llegada += pausa[1] - pausa[0];
+                pausaPendiente = false;
+            }
             // Si llega antes de que abra la ventana, espera.
-            long inicio = Math.max(t + viaje, modelo.desdeSeg()[nodo]);
-            // La duración del tramo incluye la espera, así los tramos suman la duración total.
+            long inicio = Math.max(llegada, modelo.desdeSeg()[nodo]);
+            // La entrega no se corta: si terminaria despues de que empieza la pausa, primero la pausa.
+            if (pausaPendiente && inicio + modelo.servicioSeg()[nodo] > pausa[0]) {
+                inicio = Math.max(inicio, pausa[1]);
+                pausaPendiente = false;
+            }
+            // La duración del tramo incluye la espera y la pausa, así los tramos suman la duración total.
             pasos.add(new Paso(nodo, inicio, matriz.distanciasM()[anterior][nodo], inicio - t));
             t = inicio + modelo.servicioSeg()[nodo];
             anterior = nodo;
@@ -66,6 +87,7 @@ public final class Simulador {
 
         int fin = modelo.fines()[vehiculo];
         long viajeRegreso = matriz.tiemposSeg()[anterior][fin];
+        if (pausaPendiente && pausa[0] < t + viajeRegreso) viajeRegreso += pausa[1] - pausa[0];
         return new Resultado(pasos, salidaSeg, t + viajeRegreso,
                 matriz.distanciasM()[anterior][fin], viajeRegreso);
     }

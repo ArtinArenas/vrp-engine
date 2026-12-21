@@ -160,6 +160,44 @@ final class ConstructorPlan {
         return Polyline6.codificar(todos);
     }
 
+    /** El mayor de dos límites; SIN_LIMITE gana a cualquier valor. */
+    private static long maximoLimite(long actual, long limite) {
+        if (actual == ModeloRuteo.SIN_LIMITE || limite == ModeloRuteo.SIN_LIMITE) return ModeloRuteo.SIN_LIMITE;
+        return Math.max(actual, limite);
+    }
+
+    /**
+     * Explica que medida no entra. Cada medida se compara con el mayor vehiculo compatible en esa medida:
+     * puede que ninguna supere su maximo por separado y aun asi ningun vehiculo tenga todas a la vez.
+     */
+    private static String excesoDeCarga(Entrega e, long demanda, long capacidadMaxima, long pesoG, long pesoMaxG,
+                                        long volumenCm3, long volumenMaxCm3) {
+        List<String> partes = new ArrayList<>();
+        if (demanda > capacidadMaxima) {
+            partes.add("la demanda (" + demanda + ") supera la capacidad del vehiculo mayor (" + capacidadMaxima + ")");
+        }
+        if (pesoMaxG != ModeloRuteo.SIN_LIMITE && pesoG > pesoMaxG) {
+            partes.add("el peso (" + kg(pesoG) + " kg) supera el del vehiculo que mas carga (" + kg(pesoMaxG) + " kg)");
+        }
+        if (volumenMaxCm3 != ModeloRuteo.SIN_LIMITE && volumenCm3 > volumenMaxCm3) {
+            partes.add("el volumen (" + m3(volumenCm3) + " m3) supera el del vehiculo mas grande ("
+                    + m3(volumenMaxCm3) + " m3)");
+        }
+        if (partes.isEmpty()) {
+            return "Ningun vehiculo admite a la vez la demanda, el peso y el volumen de la entrega " + e.id();
+        }
+        String texto = String.join("; ", partes);
+        return Character.toUpperCase(texto.charAt(0)) + texto.substring(1);
+    }
+
+    private static String kg(long gramos) {
+        return java.math.BigDecimal.valueOf(gramos, 3).stripTrailingZeros().toPlainString();
+    }
+
+    private static String m3(long cm3) {
+        return java.math.BigDecimal.valueOf(cm3, 6).stripTrailingZeros().toPlainString();
+    }
+
     /** Explica de forma aproximada por qué una entrega quedó omitida. */
     private static Omision diagnosticar(ModeloRuteo m, MatrizRuteo mat, int nodo, boolean sinSolucion) {
         Entrega e = m.entregaDeNodo(nodo);
@@ -168,23 +206,33 @@ final class ConstructorPlan {
         }
 
         // Solo cuentan los vehículos que cumplen los requisitos de la entrega.
-        long capacidadMaxima = -1;
+        boolean compatible = false;
+        boolean entra = false;
+        long capacidadMaxima = 0;
+        long pesoMaximo = 0;
+        long volumenMaximo = 0;
         for (int v = 0; v < m.vehiculos().size(); v++) {
-            if (m.puedeLlevar(v, nodo)) capacidadMaxima = Math.max(capacidadMaxima, m.capacidad()[v]);
+            if (!m.puedeLlevar(v, nodo)) continue;
+            compatible = true;
+            entra |= m.entraSola(v, nodo);
+            capacidadMaxima = Math.max(capacidadMaxima, m.capacidad()[v]);
+            pesoMaximo = maximoLimite(pesoMaximo, m.pesoMaxG(v));
+            volumenMaximo = maximoLimite(volumenMaximo, m.volumenMaxCm3(v));
         }
-        if (capacidadMaxima < 0) {
+        if (!compatible) {
             return new Omision(e.id(), MotivoOmision.SIN_VEHICULO_COMPATIBLE,
                     "Ningun vehiculo tiene las habilitaciones requeridas: " + String.join(", ", e.requisitos()));
         }
-        if (e.demanda() > capacidadMaxima) {
+        if (!entra) {
             return new Omision(e.id(), MotivoOmision.CAPACIDAD_INDIVIDUAL,
-                    "La demanda (" + e.demanda() + ") supera la capacidad del vehiculo mayor (" + capacidadMaxima + ")");
+                    excesoDeCarga(e, m.demanda()[nodo], capacidadMaxima, m.pesoG(nodo), pesoMaximo,
+                            m.volumenCm3(nodo), volumenMaximo));
         }
 
         // Prueba si algún vehículo podría llegar a tiempo y volver dentro de su jornada.
         boolean alcanzable = false;
         for (int v = 0; v < m.vehiculos().size() && !alcanzable; v++) {
-            if (!m.puedeLlevar(v, nodo) || e.demanda() > m.capacidad()[v]) continue;
+            if (!m.puedeLlevar(v, nodo) || !m.entraSola(v, nodo)) continue;
             long llegada = m.salidaSeg()[v] + mat.tiemposSeg()[m.inicios()[v]][nodo];
             long inicio = Math.max(llegada, m.desdeSeg()[nodo]);
             if (inicio > m.hastaSeg()[nodo]) continue;

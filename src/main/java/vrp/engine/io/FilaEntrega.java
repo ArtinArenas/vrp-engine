@@ -65,7 +65,10 @@ final class FilaEntrega {
                     entero(valor(f, "demanda", "carga", "peso")),
                     entero(valor(f, "serviciomin", "servicio", "tiempodeservicio")),
                     ventana, entero(valor(f, "prioridad")),
-                    Etiquetas.desdeTexto(valor(f, "requisitos", "condiciones", "condicion")));
+                    Etiquetas.desdeTexto(valor(f, "requisitos", "condiciones", "condicion")),
+                    // "peso" sola sigue siendo la demanda (archivos viejos); el peso real va en peso_kg.
+                    decimal(valor(f, "pesokg")),
+                    decimal(valor(f, "volumenm3", "volumen")));
             return new Resultado(e, null);
         } catch (RuntimeException ex) {
             return new Resultado(null, new ErrorLectura(referencia, "Fila invalida: " + ex.getMessage()));
@@ -84,6 +87,11 @@ final class FilaEntrega {
     /** Convierte a entero; vacío equivale a 0. */
     private static int entero(String s) {
         return s.isEmpty() ? 0 : (int) Math.round(numero(s));
+    }
+
+    /** Convierte a decimal; vacío equivale a 0. */
+    private static double decimal(String s) {
+        return s.isEmpty() ? 0 : numero(s);
     }
 
     /** Convierte a número aceptando coma o punto decimal. */

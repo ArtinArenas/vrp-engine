@@ -3,6 +3,7 @@ package vrp.engine.solver;
 import com.google.ortools.Loader;
 import com.google.ortools.constraintsolver.Assignment;
 import com.google.ortools.constraintsolver.FirstSolutionStrategy;
+import com.google.ortools.constraintsolver.IntervalVar;
 import com.google.ortools.constraintsolver.IntVar;
 import com.google.ortools.constraintsolver.LocalSearchMetaheuristic;
 import com.google.ortools.constraintsolver.RoutingDimension;
@@ -33,6 +34,8 @@ public final class OrToolsVrpSolver implements VrpSolver {
 
     private static final String DIM_TIEMPO = "Tiempo";
     private static final String DIM_CAPACIDAD = "Capacidad";
+    private static final String DIM_PESO = "Peso";
+    private static final String DIM_VOLUMEN = "Volumen";
     private static final String DIM_BALANCEO = "Balanceo";
     private static final long CAPACIDAD_BALANCEO = 1_000_000_000_000L;
 
@@ -86,6 +89,14 @@ public final class OrToolsVrpSolver implements VrpSolver {
                 modelo.demanda()[manager.indexToNode(desde)]);
         routing.addDimensionWithVehicleCapacity(demandaCb, 0, modelo.capacidad(), true, DIM_CAPACIDAD);
 
+        // Peso y volumen: solo si alguna entrega los informa y algún vehículo tiene límite. Si no,
+        // el modelo queda igual que antes de existir estas medidas.
+        agregarMedida(routing, manager, modelo, DIM_PESO, modelo::pesoG, modelo::pesoMaxG);
+        agregarMedida(routing, manager, modelo, DIM_VOLUMEN, modelo::volumenCm3, modelo::volumenMaxCm3);
+
+        // Pausa del chofer a hora fija: corta la ruta entre paradas, nunca durante una entrega.
+        agregarPausas(routing, manager, modelo, dimTiempo);
+
         // Balanceo opcional: penaliza la diferencia entre la ruta más larga y la más corta.
         if (parametros.coeficienteBalanceo() > 0) {
             routing.addDimension(costoCb, 0, CAPACIDAD_BALANCEO, true, DIM_BALANCEO);
@@ -134,6 +145,57 @@ public final class OrToolsVrpSolver implements VrpSolver {
             if (solucion.value(routing.nextVar(index)) == index) omitidos.add(i);
         }
         return new SolucionVrp(rutas, omitidos, false);
+    }
+
+    /**
+     * Agrega una medida de capacidad (peso o volumen). Un vehículo sin límite recibe como capacidad
+     * la suma de todas las entregas, que nunca puede superar.
+     */
+    private static void agregarMedida(RoutingModel routing, RoutingIndexManager manager, ModeloRuteo modelo,
+                                      String nombre, java.util.function.IntToLongFunction cargaNodo,
+                                      java.util.function.IntToLongFunction limiteVehiculo) {
+        final int n = modelo.nodos();
+        final int nv = modelo.vehiculos().size();
+        final long[] carga = new long[n];
+        long total = 0;
+        for (int i = modelo.primerNodoEntrega(); i < n; i++) {
+            carga[i] = cargaNodo.applyAsLong(i);
+            total += carga[i];
+        }
+        long[] limites = new long[nv];
+        boolean conLimite = false;
+        for (int v = 0; v < nv; v++) {
+            limites[v] = limiteVehiculo.applyAsLong(v);
+            if (limites[v] != ModeloRuteo.SIN_LIMITE) conLimite = true;
+        }
+        if (total == 0 || !conLimite) return;
+        for (int v = 0; v < nv; v++) {
+            if (limites[v] == ModeloRuteo.SIN_LIMITE) limites[v] = total;
+        }
+        final int cb = routing.registerUnaryTransitCallback((long desde) -> carga[manager.indexToNode(desde)]);
+        routing.addDimensionWithVehicleCapacity(cb, 0, limites, true, nombre);
+    }
+
+    /**
+     * Agrega la pausa de cada vehículo virtual que la tenga, como intervalo fijo de la dimensión de
+     * tiempo. Si el viaje termina antes o sale después de la pausa, no lo afecta; si está en marcha,
+     * la pausa ocupa el tiempo de un tramo o de una espera, nunca el servicio de una entrega.
+     */
+    private static void agregarPausas(RoutingModel routing, RoutingIndexManager manager, ModeloRuteo modelo,
+                                      RoutingDimension dimTiempo) {
+        long[] servicioPorIndice = null;
+        for (int v = 0; v < modelo.vehiculos().size(); v++) {
+            long[] pausa = modelo.pausaSeg(v);
+            if (pausa == null) continue;
+            if (servicioPorIndice == null) {
+                servicioPorIndice = new long[(int) routing.size()];
+                for (int index = 0; index < servicioPorIndice.length; index++) {
+                    servicioPorIndice[index] = modelo.servicioSeg()[manager.indexToNode(index)];
+                }
+            }
+            IntervalVar intervalo = routing.solver().makeFixedInterval(pausa[0], pausa[1] - pausa[0], "pausa-" + v);
+            dimTiempo.setBreakIntervalsOfVehicle(new IntervalVar[]{intervalo}, v, servicioPorIndice);
+        }
     }
 
     /**

@@ -12,7 +12,11 @@ API que lo usa (por ejemplo, el backend de `Solucion_VRP`).
 
 - **Lectura de problemas** desde JSON, CSV, Excel (`.xlsx`) y XML, con validación y errores por fila.
 - **Planificación** con:
-  - capacidad heterogénea por vehículo;
+  - capacidad heterogénea por vehículo, en hasta tres medidas a la vez: unidades
+    (`capacidad` / `demanda`), peso (`pesoMaxKg` / `pesoKg`) y volumen (`volumenMaxM3` /
+    `volumenM3`). Peso y volumen son opcionales: un vehículo sin límite no los controla y una
+    entrega sin datos pesa 0. Una entrega que no entra en ningún vehículo se omite con motivo
+    `CAPACIDAD_INDIVIDUAL`, indicando qué medida se pasa;
   - ventanas horarias por entrega y jornada por vehículo (`horaSalida` / `horaFin`);
   - depósitos de salida y llegada distintos por vehículo;
   - horario de los depósitos: la salida espera a que abra el depósito y el regreso (y cada
@@ -24,6 +28,10 @@ API que lo usa (por ejemplo, el backend de `Solucion_VRP`).
     (ej. `CONGELADO`) y solo va en un vehículo cuyas `habilitaciones` los incluyan a todos.
     Sin requisitos, una entrega va en cualquier vehículo, como antes. Si ningún vehículo sirve,
     se omite con motivo `SIN_VEHICULO_COMPATIBLE`;
+  - pausa del chofer a hora fija por vehículo (`pausa`, ej. 13:00 a 14:00): si la ruta está en
+    marcha a esa hora, la pausa corta un tramo o una espera, nunca una entrega, y corre los
+    horarios siguientes. Cuenta dentro de la jornada. Con varios viajes cae en el que esté en
+    marcha;
   - omisión penalizada de entregas según su prioridad;
   - balanceo opcional entre rutas;
   - objetivo por distancia o por tiempo.

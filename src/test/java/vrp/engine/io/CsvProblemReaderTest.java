@@ -204,4 +204,20 @@ class CsvProblemReaderTest {
         assertTrue(lectura.problema().entregas().get(1).requisitos().isEmpty());
     }
 
+    @Test
+    void leePesoYVolumenSinConfundirLosConLaDemanda() throws IOException {
+        Path archivo = escribir("peso.csv", """
+                id;lat;lon;peso;peso_kg;volumen_m3
+                E1;-34.6;-58.5;3;120,5;0.75
+                E2;-34.7;-58.6;1;;
+                """);
+        ResultadoLectura lectura = new CsvProblemReader().leer(archivo, contexto());
+        assertTrue(lectura.valido(), () -> "errores: " + lectura.errores());
+        var e1 = lectura.problema().entregas().get(0);
+        // "peso" sola sigue siendo la demanda, como en los archivos de antes.
+        assertEquals(3, e1.demanda());
+        assertEquals(120.5, e1.pesoKg());
+        assertEquals(0.75, e1.volumenM3());
+        assertEquals(0.0, lectura.problema().entregas().get(1).pesoKg());
+    }
 }

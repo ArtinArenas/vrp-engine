@@ -53,6 +53,8 @@ public final class ValidadorProblema {
                 errores.add(new ErrorLectura(e.id(), "La entrega debe tener coordenadas (latitud y longitud)"));
             }
             if (e.demanda() < 0) errores.add(new ErrorLectura(e.id(), "La demanda no puede ser negativa"));
+            if (e.pesoKg() < 0 || Double.isNaN(e.pesoKg())) errores.add(new ErrorLectura(e.id(), "El peso no puede ser negativo"));
+            if (e.volumenM3() < 0 || Double.isNaN(e.volumenM3())) errores.add(new ErrorLectura(e.id(), "El volumen no puede ser negativo"));
             if (e.servicioMin() < 0) errores.add(new ErrorLectura(e.id(), "El tiempo de servicio no puede ser negativo"));
             if (e.ventana() != null) {
                 if (e.ventana().desde() == null || e.ventana().hasta() == null) {
@@ -72,6 +74,19 @@ public final class ValidadorProblema {
             }
             if (!idsVehiculos.add(v.id())) errores.add(new ErrorLectura(v.id(), "Id de vehiculo duplicado"));
             if (v.capacidad() < 0) errores.add(new ErrorLectura(v.id(), "La capacidad no puede ser negativa"));
+            if (v.pesoMaxKg() != null && !(v.pesoMaxKg() >= 0)) {
+                errores.add(new ErrorLectura(v.id(), "El peso maximo no puede ser negativo"));
+            }
+            if (v.volumenMaxM3() != null && !(v.volumenMaxM3() >= 0)) {
+                errores.add(new ErrorLectura(v.id(), "El volumen maximo no puede ser negativo"));
+            }
+            if (v.pausa() != null) {
+                if (v.pausa().desde() == null || v.pausa().hasta() == null) {
+                    errores.add(new ErrorLectura(v.id(), "La pausa requiere desde y hasta"));
+                } else if (v.pausa().desde().equals(v.pausa().hasta())) {
+                    errores.add(new ErrorLectura(v.id(), "La pausa empieza y termina a la misma hora"));
+                }
+            }
             if (v.horaSalida() == null) errores.add(new ErrorLectura(v.id(), "Falta la hora de salida"));
             if (v.horaSalida() != null && v.horaFin() != null && v.horaFin().equals(v.horaSalida())) {
                 // Fin anterior a la salida es valido: la jornada termina al dia siguiente.
