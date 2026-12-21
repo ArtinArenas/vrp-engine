@@ -28,6 +28,11 @@ API que lo usa (por ejemplo, el backend de `Solucion_VRP`).
     (ej. `CONGELADO`) y solo va en un vehículo cuyas `habilitaciones` los incluyan a todos.
     Sin requisitos, una entrega va en cualquier vehículo, como antes. Si ningún vehículo sirve,
     se omite con motivo `SIN_VEHICULO_COMPATIBLE`;
+  - clases de carga incompatibles (opcional): cada entrega puede tener `clases` (ej. `ALIMENTO`,
+    `LACTEOS`) y el problema una lista de `incompatibilidades` (pares como `TOXICO` y `ALIMENTO`,
+    validos en los dos sentidos). Dos entregas con clases incompatibles nunca comparten viaje; un
+    mismo vehículo puede llevarlas en viajes distintos. Sin incompatibilidades, las clases no
+    restringen nada. Usa los tipos de visita de OR-Tools (`addHardTypeIncompatibility`);
   - pausa del chofer a hora fija por vehículo (`pausa`, ej. 13:00 a 14:00): si la ruta está en
     marcha a esa hora, la pausa corta un tramo o una espera, nunca una entrega, y corre los
     horarios siguientes. Cuenta dentro de la jornada. Con varios viajes cae en el que esté en

@@ -68,7 +68,8 @@ final class FilaEntrega {
                     Etiquetas.desdeTexto(valor(f, "requisitos", "condiciones", "condicion")),
                     // "peso" sola sigue siendo la demanda (archivos viejos); el peso real va en peso_kg.
                     decimal(valor(f, "pesokg")),
-                    decimal(valor(f, "volumenm3", "volumen")));
+                    decimal(valor(f, "volumenm3", "volumen")),
+                    Etiquetas.desdeTexto(valor(f, "clases", "clase", "familias", "familia")));
             return new Resultado(e, null);
         } catch (RuntimeException ex) {
             return new Resultado(null, new ErrorLectura(referencia, "Fila invalida: " + ex.getMessage()));

@@ -198,6 +198,9 @@ final class ConstructorPlan {
         return java.math.BigDecimal.valueOf(cm3, 6).stripTrailingZeros().toPlainString();
     }
 
+    /** Cuántas entregas incompatibles se nombran, como mucho, en el detalle de una omisión. */
+    private static final int MAX_INCOMPATIBLES_EN_DETALLE = 5;
+
     /** Explica de forma aproximada por qué una entrega quedó omitida. */
     private static Omision diagnosticar(ModeloRuteo m, MatrizRuteo mat, int nodo, boolean sinSolucion) {
         Entrega e = m.entregaDeNodo(nodo);
@@ -255,7 +258,17 @@ final class ConstructorPlan {
             return new Omision(e.id(), MotivoOmision.SIN_RUTA,
                     "Sin ruta valida entre la entrega " + e.id() + " y las entregas " + String.join(", ", sinRuta));
         }
-        return new Omision(e.id(), MotivoOmision.RESTRICCIONES_COMBINADAS,
-                "No entra en ninguna ruta sin violar capacidad, ventanas o jornada junto con el resto de las entregas");
+        String detalle = "No entra en ninguna ruta sin violar capacidad, ventanas o jornada junto con el resto de las entregas";
+        List<String> incompatibles = new ArrayList<>();
+        for (int otro = m.primerNodoEntrega(); otro < m.nodos(); otro++) {
+            if (otro != nodo && m.incompatibles(nodo, otro)) incompatibles.add(m.entregaDeNodo(otro).id());
+        }
+        if (!incompatibles.isEmpty()) {
+            int mostradas = Math.min(incompatibles.size(), MAX_INCOMPATIBLES_EN_DETALLE);
+            detalle += ". Ademas no puede compartir viaje con " + incompatibles.size() + " entrega(s) por su clase de carga ("
+                    + String.join(", ", e.clases()) + "): " + String.join(", ", incompatibles.subList(0, mostradas))
+                    + (incompatibles.size() > mostradas ? ", ..." : "");
+        }
+        return new Omision(e.id(), MotivoOmision.RESTRICCIONES_COMBINADAS, detalle);
     }
 }

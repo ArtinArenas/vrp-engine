@@ -3,6 +3,7 @@ package vrp.engine.solver;
 import java.util.List;
 import vrp.engine.model.Coordenada;
 import vrp.engine.model.Entrega;
+import vrp.engine.model.Incompatibilidad;
 import vrp.engine.model.Vehiculo;
 import vrp.engine.util.Tiempos;
 
@@ -24,7 +25,23 @@ public record ModeloRuteo(
         long[] hastaSeg,
         long[] penalizacion,
         long[] estadiaDepositoSeg,
-        int[] viajeAnterior) {
+        int[] viajeAnterior,
+        List<Incompatibilidad> incompatibilidades) {
+
+    public ModeloRuteo {
+        incompatibilidades = incompatibilidades == null ? List.of() : List.copyOf(incompatibilidades);
+    }
+
+    /** Modelo sin incompatibilidades entre clases de carga. */
+    public ModeloRuteo(List<String> idsNodo, List<Coordenada> coordenadas, int[] inicios, int[] fines,
+                       List<Vehiculo> vehiculos, List<Entrega> entregas, int primerNodoEntrega, long[] salidaSeg,
+                       long[] salidaMaxSeg, long[] limiteSeg, long[] capacidad, long[] demanda, long[] servicioSeg,
+                       long[] desdeSeg, long[] hastaSeg, long[] penalizacion, long[] estadiaDepositoSeg,
+                       int[] viajeAnterior) {
+        this(idsNodo, coordenadas, inicios, fines, vehiculos, entregas, primerNodoEntrega, salidaSeg, salidaMaxSeg,
+                limiteSeg, capacidad, demanda, servicioSeg, desdeSeg, hastaSeg, penalizacion, estadiaDepositoSeg,
+                viajeAnterior, List.of());
+    }
 
     public static final long HORIZONTE_SEG = 172_800L;
 
@@ -54,6 +71,17 @@ public record ModeloRuteo(
     /** Verdadero si el vehículo virtual cumple los requisitos de la entrega del nodo. */
     public boolean puedeLlevar(int vehiculoVirtual, int nodo) {
         return vehiculos.get(vehiculoVirtual).puedeLlevar(entregaDeNodo(nodo));
+    }
+
+    /** Verdadero si las entregas de los dos nodos no pueden ir en el mismo viaje. */
+    public boolean incompatibles(int nodo, int otro) {
+        if (incompatibilidades.isEmpty() || !esEntrega(nodo) || !esEntrega(otro)) return false;
+        java.util.Set<String> a = entregaDeNodo(nodo).clases();
+        java.util.Set<String> b = entregaDeNodo(otro).clases();
+        for (Incompatibilidad i : incompatibilidades) {
+            if (i.separa(a, b)) return true;
+        }
+        return false;
     }
 
     /** Escala del peso para el solver, que trabaja con enteros: gramos. */

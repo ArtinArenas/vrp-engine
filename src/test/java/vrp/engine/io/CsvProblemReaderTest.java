@@ -205,6 +205,19 @@ class CsvProblemReaderTest {
     }
 
     @Test
+    void leeLasClasesDeCargaDeLaEntregaSiHayColumna() throws IOException {
+        Path archivo = escribir("clases.csv", """
+                id;lat;lon;clases
+                E1;-34.6;-58.5;alimento|lacteos
+                E2;-34.7;-58.6;
+                """);
+        ResultadoLectura lectura = new CsvProblemReader().leer(archivo, contexto());
+        assertTrue(lectura.valido(), () -> "errores: " + lectura.errores());
+        assertEquals(java.util.Set.of("ALIMENTO", "LACTEOS"), lectura.problema().entregas().get(0).clases());
+        assertTrue(lectura.problema().entregas().get(1).clases().isEmpty());
+    }
+
+    @Test
     void leePesoYVolumenSinConfundirLosConLaDemanda() throws IOException {
         Path archivo = escribir("peso.csv", """
                 id;lat;lon;peso;peso_kg;volumen_m3

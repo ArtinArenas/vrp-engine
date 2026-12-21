@@ -157,7 +157,8 @@ public final class ModeloBuilder {
                 hasta,
                 penalizacion,
                 estadiaDepositoSeg,
-                viajeAnterior);
+                viajeAnterior,
+                problema.incompatibilidades());
     }
 
     /**

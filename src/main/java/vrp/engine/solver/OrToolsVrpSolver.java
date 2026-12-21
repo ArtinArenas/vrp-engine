@@ -16,7 +16,10 @@ import com.google.ortools.constraintsolver.main;
 import com.google.protobuf.Duration;
 import java.lang.ref.Reference;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import vrp.engine.routing.MatrizRuteo;
 
 /**
@@ -27,6 +30,8 @@ import vrp.engine.routing.MatrizRuteo;
  * - Omisión penalizada de clientes
  * - Balanceo opcional de rutas
  * - Compatibilidad vehículo / entrega (requisitos como CONGELADO), solo si alguna entrega los tiene
+ * - Clases de carga incompatibles (TOXICO y ALIMENTO) que no comparten viaje, solo si el problema
+ *   declara incompatibilidades
  * - <b>Múltiples viajes por vehículo (maxViajes)</b>: virtualiza vehículos en copias/turnos
  *   y encadena cada turno con el regreso del anterior más la estadía en depósito.
  */
@@ -109,6 +114,7 @@ public final class OrToolsVrpSolver implements VrpSolver {
             routing.addDisjunction(new long[]{manager.nodeToIndex(i)}, modelo.penalizacion()[i]);
         }
         restringirCompatibilidad(routing, manager, modelo);
+        separarIncompatibles(routing, manager, modelo);
 
         // Solución inicial por inserción paralela y mejora por búsqueda local guiada. Termina cuando
         // la mejor solución deja de mejorar o, como tope, al vencer el límite de tiempo.
@@ -342,6 +348,39 @@ public final class OrToolsVrpSolver implements VrpSolver {
             if (prohibidos.isEmpty()) continue;
             routing.vehicleVar(manager.nodeToIndex(i))
                     .removeValues(prohibidos.stream().mapToLong(Long::longValue).toArray());
+        }
+    }
+
+    /**
+     * Las entregas con clases incompatibles (TOXICO y ALIMENTO) no comparten viaje. Cada vehículo
+     * virtual es un viaje, así que un mismo camión puede llevarlas en viajes distintos, descargando
+     * en el medio.
+     *
+     * <p>Usa los tipos de visita de OR-Tools: cada combinación distinta de clases que aparece en un
+     * par incompatible es un tipo, y dos tipos son incompatibles si alguna clase de uno choca con
+     * alguna del otro. Las entregas sin clases en conflicto no reciben tipo. Sin incompatibilidades
+     * el modelo queda igual que antes.
+     */
+    private static void separarIncompatibles(RoutingModel routing, RoutingIndexManager manager,
+                                             ModeloRuteo modelo) {
+        if (modelo.incompatibilidades().isEmpty()) return;
+        Map<Set<String>, Integer> tipos = new LinkedHashMap<>();
+        for (int i = modelo.primerNodoEntrega(); i < modelo.nodos(); i++) {
+            Set<String> clases = modelo.entregaDeNodo(i).clases();
+            boolean enConflicto = modelo.incompatibilidades().stream().anyMatch(x -> x.involucra(clases));
+            if (!enConflicto) continue;
+            int tipo = tipos.computeIfAbsent(clases, c -> tipos.size());
+            routing.setVisitType(manager.nodeToIndex(i), tipo, RoutingModel.TYPE_ADDED_TO_VEHICLE);
+        }
+        List<Set<String>> combinaciones = new ArrayList<>(tipos.keySet());
+        for (int a = 0; a < combinaciones.size(); a++) {
+            for (int b = a + 1; b < combinaciones.size(); b++) {
+                Set<String> x = combinaciones.get(a);
+                Set<String> y = combinaciones.get(b);
+                if (modelo.incompatibilidades().stream().anyMatch(inc -> inc.separa(x, y))) {
+                    routing.addHardTypeIncompatibility(a, b);
+                }
+            }
         }
     }
 

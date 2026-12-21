@@ -182,7 +182,8 @@ public final class FiltradorNodosInalcanzables {
                 nuevoHasta,
                 nuevaPenalizacion,
                 nuevaEstadiaDeposito,
-                original.viajeAnterior().clone());
+                original.viajeAnterior().clone(),
+                original.incompatibilidades());
     }
 
     /** Filtra la lista de entregas para mantener solo las accesibles. */

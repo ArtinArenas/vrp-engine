@@ -291,7 +291,7 @@ public final class Reoptimizador {
                 m.servicioMin() != null ? m.servicioMin() : e.servicioMin(),
                 m.quitarVentana() ? null : (m.ventana() != null ? m.ventana() : e.ventana()),
                 m.prioridad() != null ? m.prioridad() : e.prioridad(),
-                e.requisitos(), e.pesoKg(), e.volumenM3());
+                e.requisitos(), e.pesoKg(), e.volumenM3(), e.clases());
     }
 
     /**

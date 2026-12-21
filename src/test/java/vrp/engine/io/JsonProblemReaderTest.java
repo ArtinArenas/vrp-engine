@@ -188,6 +188,27 @@ class JsonProblemReaderTest {
     }
 
     @Test
+    void leeLasClasesDeLasEntregasYLasIncompatibilidades() {
+        String json = JSON_COMPLETO
+                .replace("\"prioridad\": 2 }", "\"prioridad\": 2, \"clases\": [\"alimento\", \"Lacteos\"] }")
+                .replace("\"entregas\": [", "\"incompatibilidades\": [ { \"clase\": \"toxico\", \"otra\": \"ALIMENTO\" } ],\n  \"entregas\": [");
+
+        ResultadoLectura lectura = new JsonProblemReader().leerTexto(json, null);
+
+        assertTrue(lectura.valido(), () -> "errores: " + lectura.errores());
+        assertEquals(java.util.Set.of("ALIMENTO", "LACTEOS"), lectura.problema().entregas().get(0).clases());
+        assertEquals(List.of(new vrp.engine.model.Incompatibilidad("ALIMENTO", "TOXICO")),
+                lectura.problema().incompatibilidades());
+    }
+
+    @Test
+    void sinClasesNiIncompatibilidadesQuedanVacias() {
+        ResultadoLectura lectura = new JsonProblemReader().leerTexto(JSON_COMPLETO, null);
+        assertTrue(lectura.problema().entregas().get(0).clases().isEmpty());
+        assertTrue(lectura.problema().incompatibilidades().isEmpty());
+    }
+
+    @Test
     void elTextoMalFormadoTambienSeInforma() {
         ResultadoLectura lectura = new JsonProblemReader().leerTexto("{} roto", null);
         assertNull(lectura.problema());

@@ -55,7 +55,8 @@ public final class JsonProblemReader implements ProblemReader {
                     leido.fecha() != null ? leido.fecha() : contexto.fecha(),
                     leido.depositos().isEmpty() ? contexto.depositos() : leido.depositos(),
                     leido.entregas(),
-                    leido.vehiculos().isEmpty() ? contexto.vehiculos() : leido.vehiculos());
+                    leido.vehiculos().isEmpty() ? contexto.vehiculos() : leido.vehiculos(),
+                    leido.incompatibilidades());
         }
         return new ResultadoLectura(problema, new ArrayList<>(ValidadorProblema.validar(problema)));
     }
