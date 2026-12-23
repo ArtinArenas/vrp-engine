@@ -9,10 +9,15 @@ import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import vrp.engine.model.Coordenada;
 
 public abstract class BloquesMatrixProvider implements RoutingMatrixProvider {
+
+    private static final Logger LOG = LoggerFactory.getLogger(BloquesMatrixProvider.class);
 
     private final int tamanoBloque;
     private final int simultaneos;
@@ -66,8 +71,9 @@ public abstract class BloquesMatrixProvider implements RoutingMatrixProvider {
             Arrays.fill(tiempos[i], MatrizRuteo.NO_RUTA);
         }
 
+        Rechazos rechazos = new Rechazos();
         try {
-            resolver(puntos, bloques(n, parcial), distancias, tiempos);
+            resolver(puntos, bloques(n, parcial), distancias, tiempos, rechazos);
         } catch (IOException | RuntimeException e) {
             throw new RoutingException(nombre() + ": " + e.getMessage(), e);
         }
@@ -81,11 +87,37 @@ public abstract class BloquesMatrixProvider implements RoutingMatrixProvider {
                 if (i != j && tiempos[i][j] >= 0 && distancias[i][j] >= 0) pares++;
             }
         }
+        if (rechazos.pares.get() > 0) {
+            // Sin ningun par, este proveedor no aporta nada.
+            if (pares == 0) throw new RoutingException(nombre() + ": " + rechazos.motivo);
+            LOG.warn("{} no acepto {} pares de una matriz de {} puntos y quedan para el proximo proveedor: {}",
+                    nombre(), rechazos.pares.get(), n, rechazos.motivo);
+        }
         return new MatrizRuteo(distancias, tiempos, List.of(new FuenteTiempos(nombre(), multiplicador, pares)));
     }
 
     /** Filas y columnas de la matriz que se piden juntas. */
     private record Bloque(int[] filas, int[] columnas) {
+
+        /** El bloque partido al medio por su lado mas largo. */
+        List<Bloque> mitades() {
+            boolean porFilas = filas.length >= columnas.length;
+            int[] largo = porFilas ? filas : columnas;
+            int[] a = Arrays.copyOfRange(largo, 0, largo.length / 2);
+            int[] b = Arrays.copyOfRange(largo, largo.length / 2, largo.length);
+            return porFilas ? List.of(new Bloque(a, columnas), new Bloque(b, columnas))
+                    : List.of(new Bloque(filas, a), new Bloque(filas, b));
+        }
+    }
+
+    /** Veces que se parten bloques rechazados en una matriz: acota los pedidos si no acepta nada. */
+    private static final int DIVISIONES_MAXIMAS = 200;
+
+    /** Pares que el servicio no acepto en una matriz. */
+    private static final class Rechazos {
+        private final AtomicInteger divisiones = new AtomicInteger();
+        private final AtomicInteger pares = new AtomicInteger();
+        private volatile String motivo;
     }
 
     /**
@@ -113,10 +145,10 @@ public abstract class BloquesMatrixProvider implements RoutingMatrixProvider {
         return bloques;
     }
 
-    private void resolver(List<Coordenada> puntos, List<Bloque> bloques, double[][] distancias, long[][] tiempos)
-            throws IOException {
+    private void resolver(List<Coordenada> puntos, List<Bloque> bloques, double[][] distancias, long[][] tiempos,
+                          Rechazos rechazos) throws IOException {
         if (bloques.size() <= 1 || simultaneos == 1) {
-            for (Bloque b : bloques) resolver(puntos, b, distancias, tiempos);
+            for (Bloque b : bloques) resolver(puntos, b, distancias, tiempos, rechazos);
             return;
         }
         ExecutorService hilos = Executors.newFixedThreadPool(Math.min(simultaneos, bloques.size()),
@@ -126,7 +158,7 @@ public abstract class BloquesMatrixProvider implements RoutingMatrixProvider {
             for (Bloque b : bloques) {
                 pedidos.submit(() -> {
                     // Cada bloque escribe celdas distintas.
-                    resolver(puntos, b, distancias, tiempos);
+                    resolver(puntos, b, distancias, tiempos, rechazos);
                     return null;
                 });
             }
@@ -144,8 +176,8 @@ public abstract class BloquesMatrixProvider implements RoutingMatrixProvider {
         }
     }
 
-    private void resolver(List<Coordenada> puntos, Bloque bloque, double[][] distancias, long[][] tiempos)
-            throws IOException {
+    private void resolver(List<Coordenada> puntos, Bloque bloque, double[][] distancias, long[][] tiempos,
+                          Rechazos rechazos) throws IOException {
         int[] filas = bloque.filas();
         int[] columnas = bloque.columnas();
         BloqueMatriz b;
@@ -157,8 +189,20 @@ public abstract class BloquesMatrixProvider implements RoutingMatrixProvider {
         }
         try {
             b = pedirBloque(elegir(puntos, filas), elegir(puntos, columnas));
+        } catch (BloqueRechazadoException e) {
+            // Alcanza un par lejano para que rechace todo el bloque: se parte hasta aislarlo.
+            rechazos.motivo = e.getMessage();
+            b = null;
         } finally {
             turnos.release();
+        }
+        if (b == null) {
+            if (filas.length * columnas.length > 1 && rechazos.divisiones.incrementAndGet() <= DIVISIONES_MAXIMAS) {
+                for (Bloque mitad : bloque.mitades()) resolver(puntos, mitad, distancias, tiempos, rechazos);
+            } else {
+                rechazos.pares.addAndGet(filas.length * columnas.length);
+            }
+            return;
         }
         if (b.tiemposSeg().length != filas.length || b.distanciasM().length != filas.length) {
             throw new IOException("Bloque de matriz con dimensiones inesperadas");

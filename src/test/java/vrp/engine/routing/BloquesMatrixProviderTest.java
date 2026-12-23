@@ -187,4 +187,63 @@ class BloquesMatrixProviderTest {
         assertEquals(7, m.tiemposSeg()[0][5], "lo que ya estaba no se toca");
         assertEquals(List.of(new FuenteTiempos("primero", 1, 49), new FuenteTiempos("simultaneo", 2.0, 7)), m.fuentes());
     }
+
+    /** Rechaza los bloques con algun par a mas de 1 grado, como Valhalla con su distancia maxima. */
+    private static final class ConLimite extends BloquesMatrixProvider {
+
+        private final AtomicInteger pedidos = new AtomicInteger();
+        private final boolean nada;
+
+        ConLimite(boolean nada) {
+            super(50, 4, 1.0);
+            this.nada = nada;
+        }
+
+        @Override
+        public String nombre() {
+            return "limite";
+        }
+
+        @Override
+        protected BloqueMatriz pedirBloque(List<Coordenada> origenes, List<Coordenada> destinos) throws IOException {
+            pedidos.incrementAndGet();
+            double[][] d = new double[origenes.size()][destinos.size()];
+            long[][] t = new long[origenes.size()][destinos.size()];
+            for (int i = 0; i < origenes.size(); i++) {
+                for (int j = 0; j < destinos.size(); j++) {
+                    if (nada || Math.abs(origenes.get(i).lat() - destinos.get(j).lat()) > 1) {
+                        throw new BloqueRechazadoException("HTTP 400: muy lejos");
+                    }
+                    d[i][j] = 100;
+                    t[i][j] = 60;
+                }
+            }
+            return new BloqueMatriz(d, t);
+        }
+    }
+
+    private static List<Coordenada> dosCiudades() {
+        List<Coordenada> puntos = new ArrayList<>();
+        for (int i = 0; i < 8; i++) puntos.add(new Coordenada(-34.6 - i * 0.01, -58.5));
+        for (int i = 0; i < 8; i++) puntos.add(new Coordenada(-41.1 - i * 0.01, -71.3));
+        return puntos;
+    }
+
+    @Test
+    void soloLosParesLejanosPasanAlProximoProveedor() {
+        MatrizRuteo m = new MatrixChain(List.of(new ConLimite(false), new PorBloques(50, false))).calcular(dosCiudades());
+        assertEquals(true, m.sinHuecos());
+        assertEquals(List.of("limite", "bloques"), m.fuentes().stream().map(f -> f.proveedor()).toList());
+        assertEquals(2 * 8 * 7, m.fuentes().get(0).pares());
+    }
+
+    @Test
+    void siNoAceptaNadaCortaConPocosPedidos() {
+        List<Coordenada> puntos = new ArrayList<>();
+        for (int i = 0; i < 100; i++) puntos.add(new Coordenada(-30 - i * 0.1, -60));
+        ConLimite proveedor = new ConLimite(true);
+        RoutingException error = assertThrows(RoutingException.class, () -> proveedor.calcular(puntos));
+        assertEquals("limite: HTTP 400: muy lejos", error.getMessage());
+        assertEquals(true, proveedor.pedidos.get() <= 410, "pedidos: " + proveedor.pedidos.get());
+    }
 }

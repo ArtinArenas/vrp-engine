@@ -2,9 +2,13 @@ package vrp.engine.routing;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import vrp.engine.model.Coordenada;
 
 public final class MatrixChain implements RoutingMatrixProvider {
+
+    private static final Logger LOG = LoggerFactory.getLogger(MatrixChain.class);
 
     private final List<RoutingMatrixProvider> proveedores;
 
@@ -33,6 +37,8 @@ public final class MatrixChain implements RoutingMatrixProvider {
                 acumulada = m;
                 if (acumulada.sinHuecos()) return acumulada;
             } catch (RoutingException | IllegalArgumentException e) {
+                LOG.warn("Matriz de {} puntos: {} no la pudo dar y se sigue con el proximo proveedor: {}",
+                        puntos.size(), p.nombre(), e.getMessage());
                 errores.add(e.getMessage());
             }
         }

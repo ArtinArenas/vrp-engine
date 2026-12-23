@@ -81,8 +81,10 @@ public final class ValhallaClient extends BloquesMatrixProvider implements Route
 
         if (response.statusCode() < 200 || response.statusCode() > 299) {
             String body = response.body() == null ? "" : response.body();
-            throw new IOException("HTTP " + response.statusCode() + " en " + baseUrl + ": "
-                    + body.substring(0, Math.min(body.length(), 300)));
+            String error = "HTTP " + response.statusCode() + " en " + baseUrl + ": "
+                    + body.substring(0, Math.min(body.length(), 300));
+            // 400: Valhalla anda, pero no acepta estos puntos (mas lejos que su limite, sin calles cerca).
+            throw response.statusCode() == 400 ? new BloqueRechazadoException(error) : new IOException(error);
         }
 
         JsonNode raiz = MAPPER.readTree(response.body());
