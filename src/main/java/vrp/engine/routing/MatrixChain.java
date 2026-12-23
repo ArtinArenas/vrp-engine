@@ -25,14 +25,14 @@ public final class MatrixChain implements RoutingMatrixProvider {
         List<String> errores = new ArrayList<>();
         for (RoutingMatrixProvider p : proveedores) {
             try {
-                MatrizRuteo m = p.calcular(puntos);
+                // El proveedor siguiente solo calcula los pares que los anteriores no pudieron.
+                MatrizRuteo m = acumulada == null ? p.calcular(puntos) : p.completar(puntos, acumulada);
                 if (m == null || m.tamano() != puntos.size()) {
                     throw new RoutingException(p.nombre() + ": matriz de tamano inesperado");
                 }
-                // El proveedor siguiente solo completa los pares que el anterior no pudo calcular.
-                acumulada = acumulada == null ? m : acumulada.completarCon(m);
+                acumulada = m;
                 if (acumulada.sinHuecos()) return acumulada;
-            } catch (RoutingException e) {
+            } catch (RoutingException | IllegalArgumentException e) {
                 errores.add(e.getMessage());
             }
         }

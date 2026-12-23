@@ -109,15 +109,22 @@ public final class VrpEngine {
      */
     public ResultadoFase2 planificar(ProblemaVRP problema, Map<String, Coordenada> posiciones,
                                      long ahoraSeg, int version, boolean permitirPuntosDesconectados) {
-        // Crear parámetros temporales con el valor de permitirPuntosDesconectados
-        ParametrosSolver parametrosBase = planificador.parametros();
-        ParametrosSolver parametrosConOpcion = new ParametrosSolver(
-                parametrosBase.objetivo(),
-                parametrosBase.tiempoLimiteSeg(),
-                parametrosBase.penalizacionBase(),
-                parametrosBase.coeficienteBalanceo(),
-                permitirPuntosDesconectados);
-        return planificador.planificarConParametros(problema, posiciones, ahoraSeg, version, parametrosConOpcion);
+        return planificar(problema, posiciones, ahoraSeg, version,
+                planificador.parametros().conPuntosDesconectados(permitirPuntosDesconectados));
+    }
+
+    /**
+     * Planifica con parámetros propios para este plan (objetivo, tiempo límite, balanceo). Se arman a
+     * partir de {@link #parametros()}.
+     */
+    public ResultadoFase2 planificar(ProblemaVRP problema, Map<String, Coordenada> posiciones,
+                                     long ahoraSeg, int version, ParametrosSolver parametros) {
+        return planificador.planificarConParametros(problema, posiciones, ahoraSeg, version, parametros);
+    }
+
+    /** Parámetros del solver de la configuración. */
+    public ParametrosSolver parametros() {
+        return planificador.parametros();
     }
 
     /**
@@ -139,6 +146,11 @@ public final class VrpEngine {
      */
     public ResultadoPlanificacion reoptimizar(PlanDeRuteo plan, CambiosJornada cambios) {
         return reoptimizador.reoptimizar(plan, cambios);
+    }
+
+    /** Reoptimiza con parámetros propios (objetivo, tiempo límite). */
+    public ResultadoPlanificacion reoptimizar(PlanDeRuteo plan, CambiosJornada cambios, ParametrosSolver parametros) {
+        return reoptimizador.reoptimizar(plan, cambios, parametros);
     }
 
     // =========================================================================

@@ -2,10 +2,14 @@ package vrp.engine.routing;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import vrp.engine.model.Coordenada;
 
@@ -81,5 +85,106 @@ class BloquesMatrixProviderTest {
         PorBloques proveedor = new PorBloques(0, false);
         proveedor.calcular(List.of(PUNTOS.get(0), PUNTOS.get(1)));
         assertEquals(4, proveedor.bloques.size(), "2x2 bloques de 1x1");
+    }
+
+    /** Proveedor simultaneo: la distancia identifica el par y cuenta cuantos pedidos hay a la vez. */
+    private static final class Simultaneo extends BloquesMatrixProvider {
+
+        private final AtomicInteger enCurso = new AtomicInteger();
+        private final AtomicInteger maximo = new AtomicInteger();
+        private final AtomicInteger pares = new AtomicInteger();
+        private final boolean falla;
+
+        Simultaneo(int simultaneos, double multiplicador, boolean falla) {
+            super(2, simultaneos, multiplicador);
+            this.falla = falla;
+        }
+
+        @Override
+        public String nombre() {
+            return "simultaneo";
+        }
+
+        @Override
+        protected BloqueMatriz pedirBloque(List<Coordenada> origenes, List<Coordenada> destinos) throws IOException {
+            maximo.accumulateAndGet(enCurso.incrementAndGet(), Math::max);
+            try {
+                Thread.sleep(20);
+                if (falla) throw new IOException("sin servicio");
+                pares.addAndGet(origenes.size() * destinos.size());
+                double[][] d = new double[origenes.size()][destinos.size()];
+                long[][] t = new long[origenes.size()][destinos.size()];
+                for (int i = 0; i < origenes.size(); i++) {
+                    for (int j = 0; j < destinos.size(); j++) {
+                        d[i][j] = origenes.get(i).lat() * 1000 + destinos.get(j).lat();
+                        t[i][j] = 100;
+                    }
+                }
+                return new BloqueMatriz(d, t);
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            } finally {
+                enCurso.decrementAndGet();
+            }
+        }
+    }
+
+    private static List<Coordenada> puntos(int n) {
+        return IntStream.range(0, n).mapToObj(i -> new Coordenada(i, 0)).toList();
+    }
+
+    @Test
+    void variosPedidosALaVezArmanLaMismaMatrizSinPasarElMaximo() throws Exception {
+        Simultaneo proveedor = new Simultaneo(3, 1.0, false);
+        // Dos planes a la vez comparten el maximo.
+        try (var hilos = Executors.newFixedThreadPool(2)) {
+            var a = hilos.submit(() -> proveedor.calcular(puntos(9)));
+            var b = hilos.submit(() -> proveedor.calcular(puntos(9)));
+            for (MatrizRuteo m : List.of(a.get(), b.get())) {
+                for (int i = 0; i < 9; i++) {
+                    for (int j = 0; j < 9; j++) assertEquals(i == j ? 0 : i * 1000 + j, m.distanciasM()[i][j]);
+                }
+            }
+        }
+        assertEquals(3, proveedor.maximo.get());
+    }
+
+    @Test
+    void siUnPedidoSimultaneoFallaFallaLaMatriz() {
+        RoutingException error = assertThrows(RoutingException.class,
+                () -> new Simultaneo(3, 1.0, true).calcular(puntos(9)));
+        assertEquals("simultaneo: sin servicio", error.getMessage());
+    }
+
+    @Test
+    void elMultiplicadorCorrigeLosTiemposYNoLasDistancias() {
+        MatrizRuteo m = new Simultaneo(1, 1.5, false).calcular(puntos(3));
+
+        assertEquals(150, m.tiemposSeg()[0][1]);
+        assertEquals(2001, m.distanciasM()[2][1]);
+        assertEquals(List.of(new FuenteTiempos("simultaneo", 1.5, 6)), m.fuentes());
+    }
+
+    @Test
+    void alCompletarPideSoloLosParesQueFaltan() {
+        double[][] d = new double[8][8];
+        long[][] t = new long[8][8];
+        for (int i = 0; i < 8; i++) {
+            for (int j = 0; j < 8; j++) {
+                boolean hueco = i == 5 && j != 5;
+                d[i][j] = hueco ? -1 : 7;
+                t[i][j] = hueco ? -1 : 7;
+            }
+        }
+        MatrizRuteo parcial = new MatrizRuteo(d, t, List.of(new FuenteTiempos("primero", 1, 49)));
+        Simultaneo proveedor = new Simultaneo(2, 2.0, false);
+
+        MatrizRuteo m = proveedor.completar(puntos(8), parcial);
+
+        assertTrue(m.sinHuecos());
+        assertEquals(7, proveedor.pares.get());
+        assertEquals(200, m.tiemposSeg()[5][0]);
+        assertEquals(7, m.tiemposSeg()[0][5], "lo que ya estaba no se toca");
+        assertEquals(List.of(new FuenteTiempos("primero", 1, 49), new FuenteTiempos("simultaneo", 2.0, 7)), m.fuentes());
     }
 }

@@ -22,6 +22,7 @@ import vrp.engine.resultado.ProveedorNoDisponible;
 import vrp.engine.resultado.ResultadoFase2;
 import vrp.engine.resultado.RutaImposible;
 import vrp.engine.resultado.TipoEntidad;
+import vrp.engine.routing.FuenteTiempos;
 import vrp.engine.routing.GeometryChain;
 import vrp.engine.routing.MatrixChain;
 import vrp.engine.routing.MatrizRuteo;
@@ -63,15 +64,18 @@ public final class Planificador {
     public static Planificador porDefecto(ConfiguracionMotor cfg) {
         List<RoutingMatrixProvider> matrices = new ArrayList<>();
         List<RouteGeometryProvider> geometrias = new ArrayList<>();
-        if (cfg.valhallaUrl() != null) {
-            ValhallaClient v = new ValhallaClient(cfg.valhallaUrl(), cfg.valhallaCosting(), cfg.tamanoBloqueMatriz(), cfg.timeoutHttpSeg());
-            matrices.add(v);
-            geometrias.add(v);
-        }
-        if (cfg.osrmUrl() != null) {
-            OsrmClient o = new OsrmClient(cfg.osrmUrl(), cfg.tamanoBloqueMatriz(), cfg.timeoutHttpSeg());
-            matrices.add(o);
-            geometrias.add(o);
+        for (String proveedor : cfg.ordenProveedores()) {
+            if (proveedor.equals(ConfiguracionMotor.VALHALLA) && tieneTexto(cfg.valhallaUrl())) {
+                ValhallaClient v = new ValhallaClient(cfg.valhallaUrl(), cfg.valhallaCosting(), cfg.tamanoBloqueMatriz(),
+                        cfg.timeoutHttpSeg(), cfg.pedidosSimultaneos(), cfg.multiplicadorValhalla());
+                matrices.add(v);
+                geometrias.add(v);
+            } else if (proveedor.equals(ConfiguracionMotor.OSRM) && tieneTexto(cfg.osrmUrl())) {
+                OsrmClient o = new OsrmClient(cfg.osrmUrl(), cfg.tamanoBloqueMatriz(), cfg.timeoutHttpSeg(),
+                        cfg.pedidosSimultaneos(), cfg.multiplicadorOsrm());
+                matrices.add(o);
+                geometrias.add(o);
+            }
         }
         if (matrices.isEmpty()) {
             throw new IllegalArgumentException("Debe configurarse Valhalla.url y/o OSRM.url");
@@ -79,6 +83,10 @@ public final class Planificador {
 
         return new Planificador(new MatrixChain(matrices),
                 new GeometryChain(geometrias), new OrToolsVrpSolver(), cfg.parametrosSolver());
+    }
+
+    private static boolean tieneTexto(String url) {
+        return url != null && !url.isBlank();
     }
 
     /** Fase 2: pide la matriz, resuelve el ruteo y arma el plan; usado también por la reoptimización. */
@@ -116,6 +124,8 @@ public final class Planificador {
             return new ProveedorNoDisponible(e.getMessage());
         }
 
+        List<FuenteTiempos> fuentes = matrizRuteo.fuentes();
+
         // Filtrar nodos inalcanzables ANTES de validar arcos relevantes y pasar al solver
         boolean permitirPuntosDesconectados = parametrosPersonalizados.permitirPuntosDesconectados();
         var resultadoFiltrado = FiltradorNodosInalcanzables.filtrar(modelo, matrizRuteo, permitirPuntosDesconectados);
@@ -149,7 +159,7 @@ public final class Planificador {
 
         // Construir el plan; las omisiones por falta de ruta se informan junto con las del solver.
         PlanDeRuteo plan = ConstructorPlan.construir(problema, modelo, matrizRuteo, solucion, geometria,
-                version, omisionesSinRuta);
+                version, omisionesSinRuta).conFuentes(fuentes);
 
         return new PlanGenerado(plan);
     }

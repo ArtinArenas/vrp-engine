@@ -26,7 +26,15 @@ public final class OsrmClient extends BloquesMatrixProvider implements RouteGeom
     private final Duration timeout;
 
     public OsrmClient(String baseUrl, int tamanoBloque, int timeoutSeg) {
-        super(tamanoBloque);
+        this(baseUrl, tamanoBloque, timeoutSeg, 1, 1.0);
+    }
+
+    /**
+     * @param simultaneos   pedidos de matriz a la vez
+     * @param multiplicador factor que corrige los tiempos (1 = sin corregir)
+     */
+    public OsrmClient(String baseUrl, int tamanoBloque, int timeoutSeg, int simultaneos, double multiplicador) {
+        super(tamanoBloque, simultaneos, multiplicador);
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(timeoutSeg))
                 .build();

@@ -10,4 +10,9 @@ public interface RoutingMatrixProvider {
 
     /** Calcula distancias y tiempos entre todos los pares de puntos. */
     MatrizRuteo calcular(List<Coordenada> puntos);
+
+    /** Completa los pares sin ruta de una matriz parcial; los que ya tienen ruta no cambian. */
+    default MatrizRuteo completar(List<Coordenada> puntos, MatrizRuteo parcial) {
+        return parcial.completarCon(calcular(puntos));
+    }
 }

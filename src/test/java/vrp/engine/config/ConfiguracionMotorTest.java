@@ -30,7 +30,7 @@ class ConfiguracionMotorTest {
         assertEquals(50, cfg.tamanoBloqueMatriz());
         assertEquals(30, cfg.timeoutHttpSeg());
         assertEquals(Objetivo.DISTANCIA, cfg.objetivo());
-        assertEquals(10, cfg.tiempoLimiteSolverSeg());
+        assertEquals(40, cfg.tiempoLimiteSolverSeg());
         assertEquals(10_000_000L, cfg.penalizacionBase());
         assertEquals(0L, cfg.coeficienteBalanceo());
         assertTrue(cfg.permitirPuntosDesconectados());
@@ -107,7 +107,40 @@ class ConfiguracionMotorTest {
         ConfiguracionMotor cfg = ConfiguracionMotor.desdeProperties(p);
 
         assertNull(cfg.valhallaUrl());
-        assertEquals(10, cfg.tiempoLimiteSolverSeg());
+        assertEquals(40, cfg.tiempoLimiteSolverSeg());
+    }
+
+    @Test
+    void porDefectoValhallaVaPrimeroYNoSeCorrigenLosTiempos() {
+        ConfiguracionMotor cfg = ConfiguracionMotor.desdeProperties(new Properties());
+
+        assertEquals(java.util.List.of("valhalla", "osrm"), cfg.ordenProveedores());
+        assertEquals(1.0, cfg.multiplicadorValhalla());
+        assertEquals(1.0, cfg.multiplicadorOsrm());
+    }
+
+    @Test
+    void elOrdenYLosMultiplicadoresSeConfiguran() {
+        Properties p = new Properties();
+        p.setProperty("Ruteo.orden", " OSRM , valhalla");
+        p.setProperty("OSRM.multiplicadorTiempo", "1.7");
+        p.setProperty("Matriz.pedidosSimultaneos", "2");
+
+        ConfiguracionMotor cfg = ConfiguracionMotor.desdeProperties(p);
+
+        assertEquals(java.util.List.of("osrm", "valhalla"), cfg.ordenProveedores());
+        assertEquals(1.7, cfg.multiplicadorOsrm());
+        assertEquals(2, cfg.pedidosSimultaneos());
+    }
+
+    @Test
+    void unProveedorDesconocidoOUnMultiplicadorInvalidoFallan() {
+        Properties orden = new Properties();
+        orden.setProperty("Ruteo.orden", "google");
+        assertThrows(IllegalArgumentException.class, () -> ConfiguracionMotor.desdeProperties(orden));
+        Properties cero = new Properties();
+        cero.setProperty("Valhalla.multiplicadorTiempo", "0");
+        assertThrows(IllegalArgumentException.class, () -> ConfiguracionMotor.desdeProperties(cero));
     }
 
     @Test
