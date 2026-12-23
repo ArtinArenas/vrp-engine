@@ -2,13 +2,13 @@ package vrp.engine.service;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import vrp.engine.model.Coordenada;
 import vrp.engine.model.Deposito;
@@ -346,13 +346,7 @@ public final class Reoptimizador {
                                         Map<Integer, PlanDeRuteo> parciales,
                                         Map<Integer, Coordenada> posiciones) {
         List<RutaVehiculo> rutas = new ArrayList<>();
-        List<Omision> omisiones = new ArrayList<>(anterior.omisiones());
         List<Omision> nuevasOmisiones = new ArrayList<>();
-        // Las advertencias de omisiones se regeneran; las de geometría de rutas intactas se conservan.
-        List<Advertencia> advertencias = new ArrayList<>(anterior.advertencias().stream()
-                .filter(a -> a.tipo() != TipoAdvertencia.OMISION_DE_ENTREGAS)
-                .toList());
-
         for (int indice = 0; indice < anterior.rutas().size(); indice++) {
             RutaVehiculo vieja = anterior.rutas().get(indice);
             PlanDeRuteo parcial = parciales.get(indice);
@@ -365,6 +359,67 @@ public final class Reoptimizador {
                     posiciones.get(indice)));
             nuevasOmisiones.addAll(parcial.omisiones());
         }
+        List<FuenteTiempos> fuentes = parciales.values().stream().flatMap(p -> p.fuentes().stream()).toList();
+        return armar(anterior, rutas, nuevasOmisiones, fuentes);
+    }
+
+    /**
+     * Lleva las rutas recalculadas a un plan que cambió mientras se calculaba (por ejemplo, porque otro
+     * chofer entregó). Sirve si los vehículos recalculados siguen igual que cuando se empezó.
+     *
+     * @param previo      plan con el que se hizo el cálculo
+     * @param recalculado resultado de reoptimizar {@code previo}
+     * @param vigente     plan actual
+     * @return el plan vigente con las rutas nuevas; vacío si hay que calcular de nuevo
+     */
+    public static Optional<PlanDeRuteo> injertar(PlanDeRuteo previo, PlanDeRuteo recalculado, PlanDeRuteo vigente) {
+        int n = previo.rutas().size();
+        if (recalculado.rutas().size() != n || vigente.rutas().size() != n
+                || !previo.depositos().equals(vigente.depositos())) return Optional.empty();
+        Set<String> recalculados = new HashSet<>();
+        for (int i = 0; i < n; i++) {
+            if (!previo.rutas().get(i).equals(recalculado.rutas().get(i))) {
+                recalculados.add(previo.rutas().get(i).vehiculo().id());
+            }
+        }
+        List<RutaVehiculo> rutas = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            RutaVehiculo antes = previo.rutas().get(i);
+            RutaVehiculo ahora = vigente.rutas().get(i);
+            if (!antes.vehiculo().id().equals(ahora.vehiculo().id())) return Optional.empty();
+            if (!recalculados.contains(antes.vehiculo().id())) {
+                rutas.add(ahora);
+                continue;
+            }
+            // Todos los viajes del vehículo cuentan: la salida de uno depende del regreso del anterior.
+            if (!antes.equals(ahora)) return Optional.empty();
+            rutas.add(recalculado.rutas().get(i));
+        }
+        List<Omision> nuevas = recalculado.omisiones().stream()
+                .filter(o -> !previo.omisiones().contains(o)).toList();
+        return Optional.of(armar(vigente, rutas, nuevas, fuentesAgregadas(previo, recalculado)));
+    }
+
+    /** Lo que el recálculo sumó a los proveedores del plan. */
+    private static List<FuenteTiempos> fuentesAgregadas(PlanDeRuteo previo, PlanDeRuteo recalculado) {
+        List<FuenteTiempos> agregadas = new ArrayList<>();
+        for (FuenteTiempos f : recalculado.fuentes()) {
+            long antes = previo.fuentes().stream()
+                    .filter(p -> p.proveedor().equals(f.proveedor()) && p.multiplicador() == f.multiplicador())
+                    .mapToLong(FuenteTiempos::pares).sum();
+            if (f.pares() > antes) agregadas.add(new FuenteTiempos(f.proveedor(), f.multiplicador(), f.pares() - antes));
+        }
+        return agregadas;
+    }
+
+    /** Versión siguiente del plan con estas rutas: rehace totales, omisiones, advertencias y estado. */
+    private static PlanDeRuteo armar(PlanDeRuteo anterior, List<RutaVehiculo> rutas, List<Omision> nuevasOmisiones,
+                                     List<FuenteTiempos> fuentes) {
+        List<Omision> omisiones = new ArrayList<>(anterior.omisiones());
+        // Las advertencias de omisiones se regeneran; las de geometría de rutas intactas se conservan.
+        List<Advertencia> advertencias = new ArrayList<>(anterior.advertencias().stream()
+                .filter(a -> a.tipo() != TipoAdvertencia.OMISION_DE_ENTREGAS)
+                .toList());
         omisiones.addAll(nuevasOmisiones);
 
         if (!omisiones.isEmpty()) {
@@ -387,20 +442,18 @@ public final class Reoptimizador {
         else estado = anterior.estado();
 
         return new PlanDeRuteo(anterior.version() + 1, anterior.fecha(), estado, anterior.depositos(), rutas,
-                omisiones, advertencias, distancia, duracion, sumarFuentes(anterior, parciales.values()));
+                omisiones, advertencias, distancia, duracion, sumarFuentes(anterior, fuentes));
     }
 
-    /** Proveedores del plan anterior más los de las rutas recalculadas, sin repetir. */
-    private static List<FuenteTiempos> sumarFuentes(PlanDeRuteo anterior, Collection<PlanDeRuteo> parciales) {
+    /** Proveedores del plan anterior más los del recálculo, sin repetir. */
+    private static List<FuenteTiempos> sumarFuentes(PlanDeRuteo anterior, List<FuenteTiempos> agregadas) {
         List<FuenteTiempos> todas = new ArrayList<>(anterior.fuentes());
-        for (PlanDeRuteo parcial : parciales) {
-            for (FuenteTiempos f : parcial.fuentes()) {
-                int i = 0;
-                while (i < todas.size() && !(todas.get(i).proveedor().equals(f.proveedor())
-                        && todas.get(i).multiplicador() == f.multiplicador())) i++;
-                if (i == todas.size()) todas.add(f);
-                else todas.set(i, new FuenteTiempos(f.proveedor(), f.multiplicador(), todas.get(i).pares() + f.pares()));
-            }
+        for (FuenteTiempos f : agregadas) {
+            int i = 0;
+            while (i < todas.size() && !(todas.get(i).proveedor().equals(f.proveedor())
+                    && todas.get(i).multiplicador() == f.multiplicador())) i++;
+            if (i == todas.size()) todas.add(f);
+            else todas.set(i, new FuenteTiempos(f.proveedor(), f.multiplicador(), todas.get(i).pares() + f.pares()));
         }
         return todas;
     }

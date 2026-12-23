@@ -405,4 +405,81 @@ class ReoptimizadorTest {
         assertEquals(java.time.Duration.between(enCurso.salida(), enCurso.regreso()).getSeconds(),
                 enCurso.duracionTotalSeg());
     }
+
+    // ------------------------------------------------------------------ injertar
+
+    private static final Vehiculo V9 = Problemas.vehiculo("V9", 10);
+    private static final Entrega E8 = Problemas.entrega("E8", -34.64, -58.54);
+    private static final Entrega E9 = Problemas.entrega("E9", -34.65, -58.55);
+
+    private static PlanDeRuteo planDosVehiculos() {
+        return Planes.plan(D1, List.of(Planes.ruta(V1, D1, List.of(E1, E2)), Planes.ruta(V9, D1, List.of(E8, E9))));
+    }
+
+    private static PlanDeRuteo sinE1(PlanDeRuteo plan) {
+        return plan(reoptimizador().reoptimizar(plan,
+                new CambiosJornada(Planes.aLas(9, 0), List.of(), List.of(), List.of("E1"), List.of())));
+    }
+
+    @Test
+    void injertarConservaLoQueHizoOtroChofer() {
+        PlanDeRuteo previo = planDosVehiculos();
+        PlanDeRuteo recalculado = sinE1(previo);
+        PlanDeRuteo vigente = previo.conEstadoDeParada("E8", EstadoParada.ENTREGADO).conVersion(7);
+
+        PlanDeRuteo nuevo = Reoptimizador.injertar(previo, recalculado, vigente).orElseThrow();
+
+        assertEquals(recalculado.rutas().get(0), nuevo.rutas().get(0));
+        assertSame(vigente.rutas().get(1), nuevo.rutas().get(1));
+        assertEquals(EstadoParada.ENTREGADO, nuevo.parada("E8").orElseThrow().estado());
+        assertEquals(8, nuevo.version());
+        assertEquals(nuevo.rutas().stream().mapToDouble(RutaVehiculo::distanciaTotalM).sum(),
+                nuevo.distanciaTotalM(), 1e-6);
+        assertEquals(recalculado.fuentes(), nuevo.fuentes());
+    }
+
+    @Test
+    void injertarSobreElMismoPlanDaLoRecalculado() {
+        PlanDeRuteo previo = planDosVehiculos();
+        PlanDeRuteo recalculado = sinE1(previo);
+        assertEquals(recalculado, Reoptimizador.injertar(previo, recalculado, previo).orElseThrow());
+    }
+
+    @Test
+    void noSePuedeInjertarSiCambioElMismoVehiculo() {
+        PlanDeRuteo previo = planDosVehiculos();
+        PlanDeRuteo vigente = previo.conEstadoDeParada("E2", EstadoParada.ENTREGADO);
+        assertTrue(Reoptimizador.injertar(previo, sinE1(previo), vigente).isEmpty());
+    }
+
+    @Test
+    void noSePuedeInjertarSiCambioOtroViajeDelMismoVehiculo() {
+        PlanDeRuteo previo = planDosViajes();
+        String ultima = previo.rutas().get(1).paradas().get(0).entrega().id();
+        String primera = previo.rutas().get(0).paradas().stream().filter(p -> !p.estado().cerrado())
+                .findFirst().orElseThrow().entrega().id();
+        PlanDeRuteo recalculado = plan(reoptimizador().reoptimizar(previo,
+                new CambiosJornada(Planes.aLas(9, 0), List.of(), List.of(), List.of(ultima), List.of())));
+        PlanDeRuteo vigente = previo.conEstadoDeParada(primera, EstadoParada.EN_CAMINO);
+        assertTrue(Reoptimizador.injertar(previo, recalculado, vigente).isEmpty());
+    }
+
+    @Test
+    void injertarSumaLasOmisionesDeAmbos() {
+        PlanDeRuteo previo = planDosVehiculos();
+        PlanDeRuteo r = sinE1(previo);
+        Omision nueva = new Omision("E2", MotivoOmision.VENTANA_HORARIA_IMPOSIBLE, "tarde");
+        Omision ajena = new Omision("E9", MotivoOmision.VENTANA_HORARIA_IMPOSIBLE, "tarde");
+        PlanDeRuteo recalculado = conOmision(r, nueva);
+        PlanDeRuteo nuevo = Reoptimizador.injertar(previo, recalculado, conOmision(previo, ajena)).orElseThrow();
+        assertEquals(List.of(ajena, nueva), nuevo.omisiones());
+        assertEquals(EstadoPlan.REQUIERE_CONFIRMACION, nuevo.estado());
+        assertEquals(1, nuevo.advertencias().stream()
+                .filter(a -> a.tipo() == TipoAdvertencia.OMISION_DE_ENTREGAS).count());
+    }
+
+    private static PlanDeRuteo conOmision(PlanDeRuteo p, Omision o) {
+        return new PlanDeRuteo(p.version(), p.fecha(), p.estado(), p.depositos(), p.rutas(), List.of(o),
+                p.advertencias(), p.distanciaTotalM(), p.duracionTotalSeg(), p.fuentes());
+    }
 }
