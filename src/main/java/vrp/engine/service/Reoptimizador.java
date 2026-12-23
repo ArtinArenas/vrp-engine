@@ -2,6 +2,7 @@ package vrp.engine.service;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -30,6 +31,8 @@ import vrp.engine.resultado.ResultadoFase2;
 import vrp.engine.resultado.ResultadoPlanificacion;
 import vrp.engine.resultado.RutaImposible;
 import vrp.engine.resultado.ProveedorNoDisponible;
+import vrp.engine.routing.FuenteTiempos;
+import vrp.engine.solver.ParametrosSolver;
 
 public final class Reoptimizador {
 
@@ -41,6 +44,12 @@ public final class Reoptimizador {
 
     /** Recalcula solo las rutas afectadas por los cambios; las demás quedan idénticas. */
     public ResultadoPlanificacion reoptimizar(PlanDeRuteo original, CambiosJornada cambios) {
+        return reoptimizar(original, cambios, planificador.parametros());
+    }
+
+    /** Igual que {@link #reoptimizar(PlanDeRuteo, CambiosJornada)}, con otros parámetros (objetivo, tiempo). */
+    public ResultadoPlanificacion reoptimizar(PlanDeRuteo original, CambiosJornada cambios,
+                                              ParametrosSolver parametros) {
         List<ErrorLectura> errores = validar(original, cambios);
         if (!errores.isEmpty()) return new ProblemaInvalido(errores);
 
@@ -90,7 +99,8 @@ public final class Reoptimizador {
                 posicionPorVehiculo = Map.of();
                 salidaSeg = Math.max(ahoraSeg, segundosDelDia(plan, previa.regreso()) + estadiaSeg(plan, ruta.vehiculo()));
             }
-            ResultadoFase2 fase2 = planificador.planificar(sub, posicionPorVehiculo, salidaSeg, plan.version() + 1);
+            ResultadoFase2 fase2 = planificador.planificarConParametros(sub, posicionPorVehiculo, salidaSeg,
+                    plan.version() + 1, parametros);
             if (!(fase2 instanceof PlanGenerado generado)) return fase2;
             parciales.put(indice, generado.plan());
         }
@@ -377,7 +387,22 @@ public final class Reoptimizador {
         else estado = anterior.estado();
 
         return new PlanDeRuteo(anterior.version() + 1, anterior.fecha(), estado, anterior.depositos(), rutas,
-                omisiones, advertencias, distancia, duracion);
+                omisiones, advertencias, distancia, duracion, sumarFuentes(anterior, parciales.values()));
+    }
+
+    /** Proveedores del plan anterior más los de las rutas recalculadas, sin repetir. */
+    private static List<FuenteTiempos> sumarFuentes(PlanDeRuteo anterior, Collection<PlanDeRuteo> parciales) {
+        List<FuenteTiempos> todas = new ArrayList<>(anterior.fuentes());
+        for (PlanDeRuteo parcial : parciales) {
+            for (FuenteTiempos f : parcial.fuentes()) {
+                int i = 0;
+                while (i < todas.size() && !(todas.get(i).proveedor().equals(f.proveedor())
+                        && todas.get(i).multiplicador() == f.multiplicador())) i++;
+                if (i == todas.size()) todas.add(f);
+                else todas.set(i, new FuenteTiempos(f.proveedor(), f.multiplicador(), todas.get(i).pares() + f.pares()));
+            }
+        }
+        return todas;
     }
 
     /**

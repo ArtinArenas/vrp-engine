@@ -1,8 +1,23 @@
 package vrp.engine.routing;
 
-public record MatrizRuteo(double[][] distanciasM, long[][] tiemposSeg) {
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * @param fuentes proveedores que aportaron los pares; vacía si no se sabe
+ */
+public record MatrizRuteo(double[][] distanciasM, long[][] tiemposSeg, List<FuenteTiempos> fuentes) {
 
     public static final long NO_RUTA = -1L;
+
+    public MatrizRuteo {
+        fuentes = fuentes == null ? List.of() : List.copyOf(fuentes);
+    }
+
+    /** Matriz sin datos de su origen. */
+    public MatrizRuteo(double[][] distanciasM, long[][] tiemposSeg) {
+        this(distanciasM, tiemposSeg, List.of());
+    }
 
     /** Cantidad de puntos de la matriz. */
     public int tamano() {
@@ -32,13 +47,20 @@ public record MatrizRuteo(double[][] distanciasM, long[][] tiemposSeg) {
         }
         double[][] d = new double[n][n];
         long[][] t = new long[n][n];
+        long completados = 0;
         for (int i = 0; i < n; i++) {
             for (int j = 0; j < n; j++) {
                 MatrizRuteo fuente = hayRuta(i, j) ? this : otra;
+                if (fuente == otra && i != j && otra.hayRuta(i, j)) completados++;
                 d[i][j] = fuente.distanciasM[i][j];
                 t[i][j] = fuente.tiemposSeg[i][j];
             }
         }
-        return new MatrizRuteo(d, t);
+        List<FuenteTiempos> todas = new ArrayList<>(fuentes);
+        if (completados > 0 && !otra.fuentes.isEmpty()) {
+            FuenteTiempos f = otra.fuentes.get(0);
+            todas.add(new FuenteTiempos(f.proveedor(), f.multiplicador(), completados));
+        }
+        return new MatrizRuteo(d, t, todas);
     }
 }

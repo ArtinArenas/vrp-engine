@@ -8,7 +8,12 @@ import java.util.function.UnaryOperator;
 import vrp.engine.model.Deposito;
 import vrp.engine.model.EstadoParada;
 import vrp.engine.model.Vehiculo;
+import vrp.engine.routing.FuenteTiempos;
 
+/**
+ * @param fuentes proveedores que dieron los tiempos y distancias; vacía en planes guardados antes de
+ *                que existiera este dato
+ */
 public record PlanDeRuteo(
         int version,
         LocalDate fecha,
@@ -18,13 +23,35 @@ public record PlanDeRuteo(
         List<Omision> omisiones,
         List<Advertencia> advertencias,
         double distanciaTotalM,
-        long duracionTotalSeg) {
+        long duracionTotalSeg,
+        List<FuenteTiempos> fuentes) {
 
     public PlanDeRuteo {
         depositos = depositos == null ? List.of() : List.copyOf(depositos);
         rutas = rutas == null ? List.of() : List.copyOf(rutas);
         omisiones = omisiones == null ? List.of() : List.copyOf(omisiones);
         advertencias = advertencias == null ? List.of() : List.copyOf(advertencias);
+        fuentes = fuentes == null ? List.of() : List.copyOf(fuentes);
+    }
+
+    /** Plan sin datos de los proveedores. */
+    public PlanDeRuteo(int version, LocalDate fecha, EstadoPlan estado, List<Deposito> depositos,
+                       List<RutaVehiculo> rutas, List<Omision> omisiones, List<Advertencia> advertencias,
+                       double distanciaTotalM, long duracionTotalSeg) {
+        this(version, fecha, estado, depositos, rutas, omisiones, advertencias, distanciaTotalM, duracionTotalSeg,
+                List.of());
+    }
+
+    /** Copia del plan con los proveedores que dieron sus tiempos. */
+    public PlanDeRuteo conFuentes(List<FuenteTiempos> nuevas) {
+        return new PlanDeRuteo(version, fecha, estado, depositos, rutas, omisiones, advertencias,
+                distanciaTotalM, duracionTotalSeg, nuevas);
+    }
+
+    /** Copia del plan con otro número de versión. */
+    public PlanDeRuteo conVersion(int nueva) {
+        return new PlanDeRuteo(nueva, fecha, estado, depositos, rutas, omisiones, advertencias,
+                distanciaTotalM, duracionTotalSeg, fuentes);
     }
 
     /** Busca un depósito del plan por id; devuelve null si no existe. */
@@ -51,7 +78,7 @@ public record PlanDeRuteo(
     /** Copia del plan con otro estado general. */
     public PlanDeRuteo conEstado(EstadoPlan nuevo) {
         return new PlanDeRuteo(version, fecha, nuevo, depositos, rutas, omisiones, advertencias,
-                distanciaTotalM, duracionTotalSeg);
+                distanciaTotalM, duracionTotalSeg, fuentes);
     }
 
     /** Busca la parada de una entrega en cualquier ruta del plan. */
@@ -92,7 +119,7 @@ public record PlanDeRuteo(
             throw new IllegalArgumentException("La entrega " + entregaId + " no pertenece a ninguna ruta del plan");
         }
         return new PlanDeRuteo(version, fecha, estado, depositos, nuevas, omisiones, advertencias,
-                distanciaTotalM, duracionTotalSeg);
+                distanciaTotalM, duracionTotalSeg, fuentes);
     }
 
     /** Cambia el estado de una parada por evento del chofer (en camino, entregado, cancelado); rechaza reabrir estados cerrados. */

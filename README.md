@@ -89,10 +89,14 @@ variable de entorno.
 | `Valhalla.url` | `VALHALLA_URL` | — | URL de Valhalla |
 | `Valhalla.costing` | `VALHALLA_COSTING` | `auto` | Perfil de costo de Valhalla |
 | `OSRM.url` | `OSRM_URL` | — | URL de OSRM |
+| `Ruteo.orden` | `RUTEO_ORDEN` | `valhalla,osrm` | Orden de uso: el primero es el principal; el siguiente calcula solo los pares que el anterior no pudo. Uno que no figura no se usa |
+| `Valhalla.multiplicadorTiempo` | `VALHALLA_MULTIPLICADOR_TIEMPO` | `1` | Factor que corrige los tiempos de Valhalla |
+| `OSRM.multiplicadorTiempo` | `OSRM_MULTIPLICADOR_TIEMPO` | `1` | Factor que corrige los tiempos de OSRM |
+| `Matriz.pedidosSimultaneos` | `MATRIZ_PEDIDOS_SIMULTANEOS` | `4` | Pedidos de matriz a la vez a cada servicio, entre todos los planes |
 | `Matriz.tamanoBloque` | `MATRIZ_TAMANO_BLOQUE` | `50` | Puntos por bloque al pedir la matriz |
 | `Http.timeoutSeg` | `HTTP_TIMEOUT_SEG` | `30` | Timeout de las llamadas HTTP |
 | `Solver.objetivo` | `SOLVER_OBJETIVO` | `DISTANCIA` | `DISTANCIA` o `TIEMPO` |
-| `Solver.tiempoLimiteSeg` | `SOLVER_TIEMPO_LIMITE` | `10` | Tope de búsqueda; el solver termina antes si deja de mejorar |
+| `Solver.tiempoLimiteSeg` | `SOLVER_TIEMPO_LIMITE` | `40` | Tope de búsqueda; el solver termina antes si deja de mejorar |
 | `Solver.penalizacionBase` | `SOLVER_PENALIZACION_BASE` | `10000000` | Costo base de omitir una entrega |
 | `Solver.coeficienteBalanceo` | `SOLVER_COEFICIENTE_BALANCEO` | `0` | Peso del balanceo entre rutas (0 = sin balanceo) |
 | `Solver.permitirPuntosDesconectados` | `SOLVER_PERMITIR_PUNTOS_DESCONECTADOS` | `true` | Omitir entregas sin ruta en vez de fallar |
@@ -103,7 +107,7 @@ Hay que configurar al menos `Valhalla.url` u `OSRM.url`.
 Valhalla.url=http://localhost:8002
 OSRM.url=http://localhost:5000
 Solver.objetivo=DISTANCIA
-Solver.tiempoLimiteSeg=10
+Solver.tiempoLimiteSeg=40
 ```
 
 ## Uso

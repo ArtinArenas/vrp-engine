@@ -28,7 +28,15 @@ public final class ValhallaClient extends BloquesMatrixProvider implements Route
     private final Duration timeout;
 
     public ValhallaClient(String baseUrl, String costing, int tamanoBloque, int timeoutSeg) {
-        super(tamanoBloque);
+        this(baseUrl, costing, tamanoBloque, timeoutSeg, 1, 1.0);
+    }
+
+    /**
+     * @param simultaneos   pedidos de matriz a la vez
+     * @param multiplicador factor que corrige los tiempos (1 = sin corregir)
+     */
+    public ValhallaClient(String baseUrl, String costing, int tamanoBloque, int timeoutSeg, int simultaneos, double multiplicador) {
+        super(tamanoBloque, simultaneos, multiplicador);
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(timeoutSeg))
                 .build();
