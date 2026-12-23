@@ -27,6 +27,11 @@ public abstract class BloquesMatrixProvider implements RoutingMatrixProvider {
      * llegada: un plan chico no espera a que termine la matriz completa de uno grande.
      */
     private final Semaphore turnos;
+    /**
+     * Turnos aparte para las matrices que entran en un solo bloque: el recalculo de una ruta en curso, con
+     * el chofer esperando, no hace fila detras de los bloques de un plan grande.
+     */
+    private final Semaphore turnosChicas;
 
     protected BloquesMatrixProvider(int tamanoBloque) {
         this(tamanoBloque, 1, 1.0);
@@ -44,6 +49,7 @@ public abstract class BloquesMatrixProvider implements RoutingMatrixProvider {
         this.simultaneos = Math.max(1, simultaneos);
         this.multiplicador = multiplicador;
         this.turnos = new Semaphore(this.simultaneos, true);
+        this.turnosChicas = new Semaphore(this.simultaneos, true);
     }
 
     /** Pide al servicio la matriz entre un grupo de orígenes y un grupo de destinos. */
@@ -181,8 +187,9 @@ public abstract class BloquesMatrixProvider implements RoutingMatrixProvider {
         int[] filas = bloque.filas();
         int[] columnas = bloque.columnas();
         BloqueMatriz b;
+        Semaphore fila = puntos.size() <= tamanoBloque ? turnosChicas : turnos;
         try {
-            turnos.acquire();
+            fila.acquire();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("Calculo de la matriz interrumpido", e);
@@ -194,7 +201,7 @@ public abstract class BloquesMatrixProvider implements RoutingMatrixProvider {
             rechazos.motivo = e.getMessage();
             b = null;
         } finally {
-            turnos.release();
+            fila.release();
         }
         if (b == null) {
             if (filas.length * columnas.length > 1 && rechazos.divisiones.incrementAndGet() <= DIVISIONES_MAXIMAS) {

@@ -115,7 +115,7 @@ final class ConstructorPlan {
         // Cada entrega que el solver dejó afuera se informa con su motivo probable.
         List<Omision> omisiones = new ArrayList<>();
         for (int nodo : solucion.omitidos()) {
-            omisiones.add(diagnosticar(modelo, matriz, nodo, solucion.sinSolucion()));
+            omisiones.add(diagnosticar(modelo, matriz, nodo, solucion, regresos));
         }
         // Las omisiones previas al solver (sin ruta) se suman para que cuenten en el estado del plan.
         if (omisionesExtra != null) omisiones.addAll(omisionesExtra);
@@ -126,7 +126,8 @@ final class ConstructorPlan {
         }
         if (!omisiones.isEmpty()) {
             advertencias.add(new Advertencia(TipoAdvertencia.OMISION_DE_ENTREGAS,
-                    omisiones.size() + " entrega(s) no pueden incluirse en las rutas; requiere confirmacion del usuario",
+                    omisiones.size() + (omisiones.size() == 1 ? " entrega quedó" : " entregas quedaron")
+                            + " fuera de las rutas. Revisalas antes de confirmar",
                     omisiones.stream().map(Omision::entregaId).toList()));
         }
 
@@ -202,9 +203,10 @@ final class ConstructorPlan {
     private static final int MAX_INCOMPATIBLES_EN_DETALLE = 5;
 
     /** Explica de forma aproximada por qué una entrega quedó omitida. */
-    private static Omision diagnosticar(ModeloRuteo m, MatrizRuteo mat, int nodo, boolean sinSolucion) {
+    private static Omision diagnosticar(ModeloRuteo m, MatrizRuteo mat, int nodo, SolucionVrp solucion,
+                                        long[] regresos) {
         Entrega e = m.entregaDeNodo(nodo);
-        if (sinSolucion) {
+        if (solucion.sinSolucion()) {
             return new Omision(e.id(), MotivoOmision.SIN_SOLUCION, "El solver no encontro una solucion factible");
         }
 
@@ -258,6 +260,11 @@ final class ConstructorPlan {
             return new Omision(e.id(), MotivoOmision.SIN_RUTA,
                     "Sin ruta valida entre la entrega " + e.id() + " y las entregas " + String.join(", ", sinRuta));
         }
+        if (habiaLugar(m, mat, nodo, solucion, regresos)) {
+            return new Omision(e.id(), MotivoOmision.TIEMPO_INSUFICIENTE,
+                    "Hay lugar en alguna ruta, pero no alcanzó el tiempo de cálculo para ubicarla. "
+                            + "Volvé a generar el plan con menos pedidos");
+        }
         String detalle = "No entra en ninguna ruta sin violar capacidad, ventanas o jornada junto con el resto de las entregas";
         List<String> incompatibles = new ArrayList<>();
         for (int otro = m.primerNodoEntrega(); otro < m.nodos(); otro++) {
@@ -270,5 +277,56 @@ final class ConstructorPlan {
                     + (incompatibles.size() > mostradas ? ", ..." : "");
         }
         return new Omision(e.id(), MotivoOmision.RESTRICCIONES_COMBINADAS, detalle);
+    }
+
+    /** Verdadero si la entrega entra tal cual en alguna de las rutas ya armadas, o en un vehiculo sin usar. */
+    private static boolean habiaLugar(ModeloRuteo m, MatrizRuteo mat, int nodo, SolucionVrp solucion, long[] regresos) {
+        for (int v = 0; v < m.vehiculos().size(); v++) {
+            if (!m.puedeLlevar(v, nodo) || siguienteEnUso(m, solucion, v)) continue;
+            int anterior = m.viajeAnterior()[v];
+            long salida = m.salidaSeg()[v];
+            if (anterior >= 0) {
+                if (nodosDe(solucion, anterior).isEmpty()) continue;
+                salida = Math.max(salida, regresos[anterior] + m.estadiaDepositoSeg(anterior));
+            }
+            if (m.salidaMaxSeg()[v] != ModeloRuteo.SIN_LIMITE && salida > m.salidaMaxSeg()[v]) continue;
+            List<Integer> ruta = new ArrayList<>(nodosDe(solucion, v));
+            if (!entraLaCarga(m, v, ruta, nodo)) continue;
+            for (int lugar = 0; lugar <= ruta.size(); lugar++) {
+                ruta.add(lugar, nodo);
+                if (enHorario(m, Simulador.simular(m, mat, v, ruta, salida), v)) return true;
+                ruta.remove(lugar);
+            }
+        }
+        return false;
+    }
+
+    /** Alargar un viaje corre los que siguen: con uno en uso no se puede afirmar que haya lugar. */
+    private static boolean siguienteEnUso(ModeloRuteo m, SolucionVrp solucion, int vehiculo) {
+        for (int v = 0; v < m.vehiculos().size(); v++) {
+            if (m.viajeAnterior()[v] == vehiculo && !nodosDe(solucion, v).isEmpty()) return true;
+        }
+        return false;
+    }
+
+    private static boolean entraLaCarga(ModeloRuteo m, int v, List<Integer> ruta, int nodo) {
+        long unidades = m.demanda()[nodo];
+        long peso = m.pesoG(nodo);
+        long volumen = m.volumenCm3(nodo);
+        for (int otro : ruta) {
+            if (m.incompatibles(nodo, otro)) return false;
+            unidades += m.demanda()[otro];
+            peso += m.pesoG(otro);
+            volumen += m.volumenCm3(otro);
+        }
+        return unidades <= m.capacidad()[v]
+                && (m.pesoMaxG(v) == ModeloRuteo.SIN_LIMITE || peso <= m.pesoMaxG(v))
+                && (m.volumenMaxCm3(v) == ModeloRuteo.SIN_LIMITE || volumen <= m.volumenMaxCm3(v));
+    }
+
+    private static boolean enHorario(ModeloRuteo m, Simulador.Resultado viaje, int v) {
+        if (m.salidaMaxSeg()[v] != ModeloRuteo.SIN_LIMITE && viaje.salidaSeg() > m.salidaMaxSeg()[v]) return false;
+        if (m.limiteSeg()[v] != ModeloRuteo.SIN_LIMITE && viaje.regresoSeg() > m.limiteSeg()[v]) return false;
+        return viaje.pasos().stream().allMatch(p -> p.inicioServicioSeg() <= m.hastaSeg()[p.nodo()]);
     }
 }

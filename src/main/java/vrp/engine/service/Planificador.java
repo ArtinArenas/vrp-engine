@@ -42,6 +42,9 @@ import vrp.engine.solver.VrpSolver;
 
 public final class Planificador {
 
+    /** OSRM acepta 100 coordenadas por pedido si no se le configura otra cosa: 50 origenes y 50 destinos. */
+    private static final int BLOQUE_MAXIMO_OSRM = 50;
+
     private static final String PREFIJO_DEPOSITO = "D:";
     private static final String PREFIJO_ENTREGA = "E:";
 
@@ -71,7 +74,7 @@ public final class Planificador {
                 matrices.add(v);
                 geometrias.add(v);
             } else if (proveedor.equals(ConfiguracionMotor.OSRM) && tieneTexto(cfg.osrmUrl())) {
-                OsrmClient o = new OsrmClient(cfg.osrmUrl(), cfg.tamanoBloqueMatriz(), cfg.timeoutHttpSeg(),
+                OsrmClient o = new OsrmClient(cfg.osrmUrl(), Math.min(cfg.tamanoBloqueMatriz(), BLOQUE_MAXIMO_OSRM), cfg.timeoutHttpSeg(),
                         cfg.pedidosSimultaneos(), cfg.multiplicadorOsrm());
                 matrices.add(o);
                 geometrias.add(o);

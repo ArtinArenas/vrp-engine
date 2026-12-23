@@ -424,7 +424,8 @@ public final class Reoptimizador {
 
         if (!omisiones.isEmpty()) {
             advertencias.add(new Advertencia(TipoAdvertencia.OMISION_DE_ENTREGAS,
-                    omisiones.size() + " entrega(s) no pueden incluirse en las rutas; requiere confirmacion del usuario",
+                    omisiones.size() + (omisiones.size() == 1 ? " entrega quedó" : " entregas quedaron")
+                            + " fuera de las rutas. Revisalas antes de confirmar",
                     omisiones.stream().map(Omision::entregaId).toList()));
         }
 

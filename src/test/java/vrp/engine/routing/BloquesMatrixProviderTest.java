@@ -246,4 +246,43 @@ class BloquesMatrixProviderTest {
         assertEquals("limite: HTTP 400: muy lejos", error.getMessage());
         assertEquals(true, proveedor.pedidos.get() <= 410, "pedidos: " + proveedor.pedidos.get());
     }
+
+    @Test
+    void unaMatrizChicaNoEsperaALosBloquesDeUnaGrande() throws Exception {
+        var grandeTrabada = new java.util.concurrent.CountDownLatch(1);
+        var soltar = new java.util.concurrent.CountDownLatch(1);
+        BloquesMatrixProvider proveedor = new BloquesMatrixProvider(2, 1, 1.0) {
+            private final AtomicInteger pedidos = new AtomicInteger();
+
+            @Override
+            public String nombre() {
+                return "lento";
+            }
+
+            @Override
+            protected BloqueMatriz pedirBloque(List<Coordenada> origenes, List<Coordenada> destinos) throws IOException {
+                if (pedidos.incrementAndGet() == 1) {
+                    grandeTrabada.countDown();
+                    try {
+                        soltar.await();
+                    } catch (InterruptedException e) {
+                        throw new IOException(e);
+                    }
+                }
+                return new BloqueMatriz(new double[origenes.size()][destinos.size()],
+                        new long[origenes.size()][destinos.size()]);
+            }
+        };
+        try (var hilos = Executors.newFixedThreadPool(2)) {
+            var grande = hilos.submit(() -> proveedor.calcular(PUNTOS));
+            grandeTrabada.await();
+            try {
+                hilos.submit(() -> proveedor.calcular(PUNTOS.subList(0, 2)))
+                        .get(5, java.util.concurrent.TimeUnit.SECONDS);
+            } finally {
+                soltar.countDown();
+            }
+            grande.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        }
+    }
 }
